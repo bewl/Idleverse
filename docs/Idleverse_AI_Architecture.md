@@ -119,6 +119,7 @@ src/
   stores/
     gameStore.ts    — Zustand store (all actions, selectors)
     initialState.ts — factory defaults for a new game
+  game/selectors/  — pure derived views over GameState for the shell: runningTimers (every countdown in one sorted list), attention (idle queues, full holds, fleet storage), fleets (per-fleet summaries and corp fleet totals)
   types/
     game.types.ts   — core GameState + all system state types
     galaxy.types.ts — GalaxyState, SystemNode, JumpLane
@@ -128,20 +129,20 @@ src/
     components/     — shared UI primitives (GameTooltip, GameDropdown, NavTag, SystemUnlockCard, NotificationCenter, TutorialOverlay)
     dev/            — DevPanel (cheat/debug panel), PrimitiveGallery (DEV-only, open with ?gallery)
     effects/        — StarField, StarfieldBackground
-    hooks/          — viewport and device-capability helpers for responsive panel layouts
-    primitives/     — command UI building blocks (Panel, ListRow, StatusDot, Meter, Timer, ActionButton, Segmented, Sheet, Inspector) and format helpers
-    shell/          — CommandShell (map-centric shell): TopBar, SceneLayer, DockRail, DockPanel, SettingsMenu, NotificationLayer, OfflineSummaryBanner, dockConfig
+    features/fleets/ — FleetsPanel (docked Fleets panel), FleetList, FleetDetail, legacy/FleetLegacy (bridge to the old fleet components)
+    inspector/      — inspector content for system, belt, fleet and station targets (InspectorTargetView renders one target through the Inspector frame)
+    hooks/          — viewport and device-capability helpers for responsive panel layouts, useRateHistory (session-only rate samples for sparklines)
+    primitives/     — command UI building blocks (Panel, ListRow, StatusDot, Meter, Timer, ActionButton, Segmented, Sheet, Inspector, HullGlyph, Sparkline) and format helpers
+    scene/galaxy/   — GalaxyScene (the Galaxy scale), GalaxyGridView (canvas renderer), mapControls (FilterPanel, RoutePlanner, StarSystemHoverCard), galaxyMap.model (types and pure helpers)
+    shell/          — CommandShell (map-centric shell): TopBar, CreditsReadout, SceneLayer, DockRail, DockPanel, ActivityRail, SettingsMenu, NotificationLayer, OfflineSummaryBanner, dockConfig
     panels/
       InboxPanel.tsx
-      FleetPanel.tsx
       ManufacturingPanel.tsx
       MarketPanel.tsx
       MiningPanel.tsx
       OverviewPanel.tsx
       ReprocessingPanel.tsx
-      ResourceBar.tsx
       SkillsPanel.tsx
-      StarMapPanel.tsx
         SystemSceneCanvas.tsx
       SystemPanel.tsx
 ```
@@ -150,11 +151,11 @@ src/
 
     Shared interaction affordances now live partially in `src/index.css` as a safety net: plain buttons, role-button targets, and Star Map filter rows all receive a baseline hover response even when a local component does not define a custom hover treatment. Dense collapsible headers should still declare their own hover surface locally, but generic interactive feedback is no longer optional.
 
-    Older inline-styled controls in `StarMapPanel` and `DevPanel` are now being normalized onto shared `legacy-panel-btn` styling in `src/index.css` so hover and focus behavior stays consistent even before those panels receive a fuller visual refactor.
+    Older inline-styled controls in the galaxy `mapControls` and `DevPanel` are now being normalized onto shared `legacy-panel-btn` styling in `src/index.css` so hover and focus behavior stays consistent even before those panels receive a fuller visual refactor.
 
     Dense command-deck KPI rows are now expected to converge on a shared compact metric primitive in `ui/components` instead of panel-local `CommandMetric` copies. The architectural goal is data density, not reduced fidelity: labels, values, and one line of support meta remain available, but padding, vertical rhythm, and deck wrapper spacing should stay closer to the tighter Fleet panel baseline than to the older padded Market and Industry card style. Interactive KPI cards must remain whole-surface buttons rather than shrinking into small nested controls.
 
-    `CommandShell` (in `ui/shell`) replaced `GameLayout` and the seven-tab bottom navigation as part of the Map-Centric Command UI Overhaul. A scene (Galaxy, System, or HQ) is always on screen behind a top bar, a left dock rail, and the `ResourceBar` status strip at the bottom. Other panels open from the dock as a wide panel over the scene; on phone widths the rail becomes a bottom tab bar and the dock panel fills the screen. Responsive layout branching should happen from shared viewport hooks in `ui/hooks`, not by reintroducing panel-local shell assumptions.
+    `CommandShell` (in `ui/shell`) replaced `GameLayout` and the seven-tab bottom navigation as part of the Map-Centric Command UI Overhaul. A scene (Galaxy, System, or HQ) is always on screen behind a top bar, a left dock rail, and the activity rail on the right. Other panels open from the dock as a wide panel over the scene; on phone widths the rail becomes a bottom tab bar and the dock panel fills the screen. Responsive layout branching should happen from shared viewport hooks in `ui/hooks`, not by reintroducing panel-local shell assumptions.
 
     `SystemPanel` now splits into a presentation shell plus a dedicated `SystemSceneCanvas` renderer. The panel still owns browsing state, selected-body state, anomaly mode, docking/POS actions, mining-assignment detail, and the derivation of local convoy contacts, while the new canvas owns constrained orbit camera controls, hit-testing, and scene rendering for bodies, fleets, and local structures. Arrival presentation is now simulation-backed: fleets and hauling wings record `recentTransitArrival` snapshots in save-backed state, and the canvas only consumes that state instead of inventing arrival previews on its own. The renderer now fills the scene shell by explicit parent-bounds positioning instead of relying on flex sizing from the outer panel, which keeps the compact System view from collapsing to a partial-height canvas. This keeps the operational logic in the panel while isolating the camera-heavy rendering path into its own file.
 
@@ -272,18 +273,27 @@ Visual-only components with no game logic (e.g., `StarField.tsx`).
 
 The top-level shell (`CommandShell.tsx`), mounted by `App.tsx`. Zones:
 
-- `TopBar`: corp name, the Galaxy / System / HQ scale switch, inbox drawer button, dev toggle, settings menu, save.
-- `SceneLayer`: the persistent scene. Galaxy renders `StarMapPanel` and stays mounted while hidden so its camera survives scale switches; System renders `SystemPanel`; HQ renders `OverviewPanel` until a dedicated HQ view exists.
+- `TopBar`: corp name, credits and net ISK/s (`CreditsReadout`), the Galaxy / System / HQ scale switch, inbox drawer button, dev toggle, settings menu, save.
+- `SceneLayer`: the persistent scene. Galaxy renders `GalaxyScene` (`ui/scene/galaxy`) and stays mounted while hidden so its camera survives scale switches; System renders `SystemPanel`; HQ renders `OverviewPanel` until a dedicated HQ view exists.
 - `DockRail` and `DockPanel`: dock items and their panels are declared in `dockConfig.ts` and filtered by unlock keys. A dock item with several unlocked panels (Industry: Mining, Refining, Manufacturing) shows them as tabs in the dock header.
-- `ResourceBar` sits at the bottom as the status strip until the activity rail replaces it.
+- `ActivityRail` sits on the right on tablet and desktop widths: needs-attention items, every running timer (from `selectRunningTimers`), and fleet hold meters. Rows navigate to the owning panel or inspect the system or fleet. It starts open on desktop and collapsed below that; on phone the top bar shows a running-count button that opens the same content as a bottom sheet. `useActivitySnapshot` derives all three lists once per tick.
 - `NotificationLayer` (inbox drawer and toasts) and `OfflineSummaryBanner` overlay the scene.
 
 Shell components subscribe to narrow store slices (single fields or `useShallow` arrays) so the shell itself does not re-render on every tick. Escape closes an open dock panel unless a popover is open or focus is in a text field.
 
-The bottom status strip should be treated as a flexible live data bar, not a raw inventory strip. `ResourceBar.tsx`
-is expected to summarize high-value operational and economic state in a slim single-row chip layout with
-immediately visible status and rate text, then use tooltip drill-downs for deeper inspection without duplicating
-full Overview cards.
+The `ResourceBar` status strip was removed in slice 3. Live economic and operational state now lives in the top bar credits readout and the activity rail.
+
+#### `ui/scene/galaxy`
+
+`GalaxyScene` owns the Galaxy scale: the full-bleed `GalaxyGridView` canvas, a floating toolbar (search, overlay switch, Filters sheet, Route toggle, abort-warp button), a Z-slice control, and the inspector. Route state (origin, destination, jump range, security filter, fleet, computed path) lives in the scene and persists to `panelStates.starmap`. The selected system is derived from `uiStore.inspectorTarget`; selecting a target from anywhere else moves the camera to its system. `RoutePlanner`, `FilterPanel` and `StarSystemHoverCard` keep their legacy styling until they are rebuilt on primitives.
+
+#### `ui/features`
+
+Migrated dock panels, one folder per feature. `features/fleets` holds `FleetsPanel` (header, stats strip, tabs), `FleetList`, `FleetDetail` and `fleetsView.ts` (status mappings and the `useFleetsData` hook built on `game/selectors/fleets`). Panels listed in `isDockedPanel` (`ui/shell/dockConfig.ts`) render their own header inside a fixed-width frame, and from `SIDE_BY_SIDE_MIN_WIDTH` the shell shifts the scene to sit beside them. `features/fleets/legacy/FleetLegacy.tsx` keeps the old fleet, pilot, ship and operations components as a bridge until each is rebuilt; new code must not grow it.
+
+#### `ui/inspector`
+
+`InspectorTargetView` takes an `InspectorTarget` and renders the matching system, belt, fleet or station content through a render prop, so the caller decides which frame (desktop side inspector or phone bottom sheet) hosts it. Each kind is its own component with narrow store subscriptions, keyed by target, so switching targets never mixes hook state.
 
 #### `ui/primitives`
 
@@ -297,6 +307,8 @@ and call store actions only.
 `OverviewPanel.tsx` is expected to separate operational triage from strategic guidance rather than stacking every card into one scroll. The default `Operations` subview should answer what needs attention now, while the `Guidance` subview holds opening-loop explanation, branch advice, and progression framing. Early-game guidance should remain state-derived and action-oriented: explain what the starter loop is currently doing, surface the nearest unlocks with truthful prerequisite-aware ETAs, and route the player directly to the panel or skill that resolves the current blocker.
 
 ## UI State Model
+
+`uiStore.inspectorTarget` (`{ kind: 'system' | 'belt' | 'fleet' | 'station', id, systemId }`) is the map selection, set through `inspect(target)` or `inspect(null)`. It is separate from `focusTarget` because panels consume and clear `focusTarget` once they have scrolled to it, while the inspector selection has to stay put. `navigate('starmap', { entityType: 'system' | 'fleet', ... })` also sets it, so existing `NavTag` links open the inspector.
 
 UI-only state (navigation, focus, dev time scale) is kept in a **separate Zustand store**
 distinct from `gameStore`. This is critical because `NavTag` components rendered inside

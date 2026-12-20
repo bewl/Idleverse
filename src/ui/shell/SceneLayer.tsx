@@ -1,5 +1,6 @@
 import type { ScenePanelId } from '@/stores/uiStore';
-import StarMapPanel from '@/ui/panels/StarMapPanel';
+import { useGameStore } from '@/stores/gameStore';
+import { GalaxyScene } from '@/ui/scene/galaxy/GalaxyScene';
 import { SystemPanel } from '@/ui/panels/SystemPanel';
 import { OverviewPanel } from '@/ui/panels/OverviewPanel';
 
@@ -8,10 +9,11 @@ interface SceneLayerProps {
 }
 
 export function SceneLayer({ scene }: SceneLayerProps) {
+  const galaxyReady = useGameStore(s => !!s.state.galaxy);
   return (
     <div className="absolute inset-0">
-      <div className="h-full" style={{ display: scene === 'starmap' ? 'block' : 'none' }}>
-        <StarMapPanel />
+      <div className="relative h-full" style={{ display: scene === 'starmap' ? 'block' : 'none' }}>
+        {galaxyReady && <GalaxyScene />}
       </div>
       {scene === 'system' && (
         <div className="h-full">

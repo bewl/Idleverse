@@ -1,20 +1,20 @@
 import type { ReactNode } from 'react';
 import { useUiStore, type PanelId, type ScenePanelId } from '@/stores/uiStore';
-import { FleetPanel } from '@/ui/panels/FleetPanel';
+import { FleetsPanel } from '@/ui/features/fleets/FleetsPanel';
 import { InboxPanel } from '@/ui/panels/InboxPanel';
 import { ManufacturingPanel } from '@/ui/panels/ManufacturingPanel';
 import { MarketPanel } from '@/ui/panels/MarketPanel';
 import { MiningPanel } from '@/ui/panels/MiningPanel';
 import { ReprocessingPanel } from '@/ui/panels/ReprocessingPanel';
 import { SkillsPanel } from '@/ui/panels/SkillsPanel';
-import { findDockItem } from '@/ui/shell/dockConfig';
+import { findDockItem, isDockedPanel } from '@/ui/shell/dockConfig';
 import { useDockUnlocks } from '@/ui/shell/useDockUnlocks';
 import { ActionButton, CloseIcon, IconButton, Segmented, cx } from '@/ui/primitives';
 
 type DockPanelId = Exclude<PanelId, ScenePanelId>;
 
 const PANEL_CONTENT: Record<DockPanelId, () => ReactNode> = {
-  fleet: () => <FleetPanel />,
+  fleet: () => <FleetsPanel />,
   inbox: () => <InboxPanel />,
   manufacturing: () => <ManufacturingPanel />,
   market: () => <MarketPanel />,
@@ -23,7 +23,7 @@ const PANEL_CONTENT: Record<DockPanelId, () => ReactNode> = {
   skills: () => <SkillsPanel />,
 };
 
-const FULL_HEIGHT_PANELS: ReadonlySet<DockPanelId> = new Set<DockPanelId>(['fleet', 'skills']);
+const FULL_HEIGHT_PANELS: ReadonlySet<DockPanelId> = new Set<DockPanelId>(['skills']);
 
 interface DockPanelProps {
   panelId: DockPanelId;
@@ -39,6 +39,17 @@ export function DockPanel({ panelId, fullscreen }: DockPanelProps) {
   const item = findDockItem(panelId);
   const tabs = item?.panels.filter(isUnlocked) ?? [];
   const fullHeight = FULL_HEIGHT_PANELS.has(panelId);
+
+  if (isDockedPanel(panelId)) {
+    return (
+      <section
+        aria-label={item?.label ?? 'Panel'}
+        className={cx('shell-panel shell-dock-panel shell-dock-panel--docked', fullscreen && 'shell-dock-panel--fullscreen')}
+      >
+        {PANEL_CONTENT[panelId]()}
+      </section>
+    );
+  }
 
   return (
     <section

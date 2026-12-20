@@ -80,6 +80,21 @@ function sceneFor(panelId: PanelId, fallback: ScenePanelId): ScenePanelId {
 
 export type EntityType = 'fleet' | 'pilot' | 'ship' | 'wing' | 'skill' | 'resource' | 'system' | 'anomaly' | 'panel';
 
+export type InspectorKind = 'system' | 'belt' | 'fleet' | 'station';
+
+export interface InspectorTarget {
+  kind: InspectorKind;
+  id: string;
+  systemId: string | null;
+}
+
+function inspectorTargetFor(panelId: PanelId, focus: FocusTarget | undefined, current: InspectorTarget | null): InspectorTarget | null {
+  if (panelId !== 'starmap' || !focus) return current;
+  if (focus.entityType === 'system') return { kind: 'system', id: focus.entityId, systemId: focus.entityId };
+  if (focus.entityType === 'fleet') return { kind: 'fleet', id: focus.entityId, systemId: null };
+  return current;
+}
+
 export type InboxView = 'all' | 'unread' | 'alerts' | 'messages';
 
 export type FocusTarget = {
@@ -197,6 +212,7 @@ interface UiStore {
   activePanel: PanelId;
   scenePanel: ScenePanelId;
   focusTarget: FocusTarget | null;
+  inspectorTarget: InspectorTarget | null;
   /** DEV-only: multiplier applied to the 1 s tick interval. Default 1.0. */
   devTimeScale: number;
   collapsedInfoSections: Record<string, boolean>;
@@ -208,6 +224,7 @@ interface UiStore {
   tutorialOverlayOpen: boolean;
   navigate(panelId: PanelId, focus?: FocusTarget): void;
   closeDock(): void;
+  inspect(target: InspectorTarget | null): void;
   goBack(): void;
   restoreHistory(historyId: string): void;
   clearFocus(): void;
@@ -231,6 +248,7 @@ export const useUiStore = create<UiStore>((set) => ({
   activePanel: 'starmap',
   scenePanel: 'starmap',
   focusTarget: null,
+  inspectorTarget: null,
   devTimeScale: 1.0,
   collapsedInfoSections: loadCollapsedInfoSections(),
   dismissedProgressPrompts: loadDismissedProgressPrompts(),
@@ -254,6 +272,7 @@ export const useUiStore = create<UiStore>((set) => ({
       activePanel: panelId,
       scenePanel: sceneFor(panelId, state.scenePanel),
       focusTarget: focus ?? null,
+      inspectorTarget: inspectorTargetFor(panelId, focus, state.inspectorTarget),
       navigationHistory: shouldPush
         ? [...state.navigationHistory, currentEntry].slice(-24)
         : state.navigationHistory,
@@ -293,6 +312,7 @@ export const useUiStore = create<UiStore>((set) => ({
       ? state
       : { activePanel: state.scenePanel, focusTarget: null }
   )),
+  inspect: (target) => set({ inspectorTarget: target }),
   clearFocus: () => set({ focusTarget: null }),
   setDevTimeScale: (scale) => set({ devTimeScale: scale }),
   setInfoSectionCollapsed: (sectionId, collapsed) => set((state) => {

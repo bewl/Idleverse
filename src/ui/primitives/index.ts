@@ -1,6 +1,8 @@
 export { ActionButton, CloseIcon, IconButton } from '@/ui/primitives/ActionButton';
 export type { ActionButtonSize, ActionButtonTone } from '@/ui/primitives/ActionButton';
 export { clamp01, formatCountdown, formatPercent, formatRate, timerProgress } from '@/ui/primitives/format';
+export { HullGlyph } from '@/ui/primitives/HullGlyph';
+export { hullLabel } from '@/ui/primitives/hull';
 export { ListRow, Stat } from '@/ui/primitives/ListRow';
 export { Meter } from '@/ui/primitives/Meter';
 export { Panel, PanelHeader, SectionLabel } from '@/ui/primitives/Panel';
@@ -9,6 +11,7 @@ export type { SegmentedOption } from '@/ui/primitives/Segmented';
 export { Inspector, Sheet } from '@/ui/primitives/Sheet';
 export { cx, STATUS_LABELS, STATUS_TOKENS } from '@/ui/primitives/status';
 export type { Status } from '@/ui/primitives/status';
+export { Sparkline } from '@/ui/primitives/Sparkline';
 export { StatusChip, StatusDot } from '@/ui/primitives/StatusDot';
 export { Timer } from '@/ui/primitives/Timer';
 export { useNow } from '@/ui/primitives/useNow';

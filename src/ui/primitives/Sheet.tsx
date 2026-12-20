@@ -6,7 +6,7 @@ interface SheetProps {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
-  side?: 'right' | 'bottom';
+  side?: 'right' | 'left' | 'bottom';
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -34,7 +34,9 @@ export function Sheet({ open, onClose, title, side = 'right', actions, children,
       aria-labelledby={titleId}
       className={cx(
         'shell-panel shell-popover absolute z-40 flex flex-col',
-        side === 'right' ? 'bottom-3 right-3 top-3 w-[min(24rem,calc(100%-1.5rem))]' : 'inset-x-0 bottom-0 max-h-[75%] rounded-b-none',
+        side === 'bottom'
+          ? 'inset-x-0 bottom-0 max-h-[75%] rounded-b-none'
+          : cx('bottom-3 top-3 w-[min(24rem,calc(100%-1.5rem))]', side === 'left' ? 'left-3' : 'right-3'),
         className,
       )}
     >

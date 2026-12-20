@@ -77,3 +77,12 @@ export function findDockPanel(panelId: PanelId): DockPanelEntry | null {
   }
   return null;
 }
+
+export const DOCKED_PANEL_WIDTH = 780;
+export const SIDE_BY_SIDE_MIN_WIDTH = 1280;
+const DOCKED_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(['fleet']);
+
+/** <summary>True for panels built on the new frame: fixed width, own header, map kept visible beside them on wide screens.</summary> */
+export function isDockedPanel(panelId: PanelId): boolean {
+  return DOCKED_PANELS.has(panelId);
+}

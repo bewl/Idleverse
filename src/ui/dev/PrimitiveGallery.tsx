@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
+import type { ShipClass } from '@/types/game.types';
 import {
   ActionButton,
   CloseIcon,
+  HullGlyph,
   IconButton,
   Inspector,
   ListRow,
@@ -11,15 +13,19 @@ import {
   SectionLabel,
   Segmented,
   Sheet,
+  Sparkline,
   Stat,
   StatusChip,
   StatusDot,
   Timer,
   formatRate,
+  hullLabel,
   type Status,
 } from '@/ui/primitives';
 
 const STATUSES: Status[] = ['active', 'done', 'pending', 'queued', 'idle', 'danger'];
+const HULLS: ShipClass[] = ['shuttle', 'frigate', 'mining-frigate', 'destroyer', 'hauler', 'cruiser', 'exhumer', 'battleship'];
+const SAMPLE_RATES = [4.2, 4.4, 4.1, 4.8, 5.3, 5.1, 5.9, 6.4, 6.2, 6.8];
 
 function Swatch({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -52,6 +58,22 @@ export default function PrimitiveGallery() {
             <p className="text-ui-xs text-ink-subtle">ui-xs 12px meta</p>
             <p className="text-ui-2xs uppercase tracking-wider text-ink-subtle">ui-2xs 11px label</p>
             <p className="font-num text-ui-lg tabular-nums text-ink-strong">1,234,567.89 ISK</p>
+          </div>
+        </Swatch>
+
+        <Swatch title="Hulls and trends">
+          <div className="grid grid-cols-4 gap-3">
+            {HULLS.map((shipClass, index) => (
+              <figure key={shipClass} className="m-0 flex flex-col items-center gap-1">
+                <HullGlyph shipClass={shipClass} status={STATUSES[index % STATUSES.length]} size={48} scaled />
+                <figcaption className="text-ui-2xs text-ink-subtle">{hullLabel(shipClass)}</figcaption>
+              </figure>
+            ))}
+          </div>
+          <div className="mt-4 flex items-end gap-3">
+            <span className="font-num text-ui-xl font-semibold text-ink-strong">6.8/s</span>
+            <Sparkline values={SAMPLE_RATES} label="Sample ore yield trend" />
+            <Sparkline values={[...SAMPLE_RATES].reverse()} status="pending" label="Sample falling trend" />
           </div>
         </Swatch>
 

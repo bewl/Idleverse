@@ -17,11 +17,12 @@ Every UI decision follows three rules:
 
 The Map-Centric Command UI Overhaul is replacing the legacy panel styling below. Code in `ui/shell`, `ui/primitives`, and any panel being migrated must use the shared primitives and tokens instead of the legacy type table:
 
-- Import building blocks from `@/ui/primitives`: `Panel`, `PanelHeader`, `SectionLabel`, `ListRow`, `Stat`, `StatusDot`, `StatusChip`, `Meter`, `Timer`, `ActionButton`, `IconButton`, `Segmented`, `Sheet`, `Inspector`. Run the dev server and open `?gallery` to see them all.
+- Import building blocks from `@/ui/primitives`: `Panel`, `PanelHeader`, `SectionLabel`, `ListRow`, `Stat`, `StatusDot`, `StatusChip`, `Meter`, `Timer`, `ActionButton`, `IconButton`, `Segmented`, `Sheet`, `Inspector`, `HullGlyph` (ship class silhouettes), `Sparkline`. Run the dev server and open `?gallery` to see them all.
 - Type: `font-ui` (Inter) for text, `font-num` (JetBrains Mono) for numbers only. Sizes come from the `text-ui-2xs` (11px, uppercase labels only) through `text-ui-2xl` scale; body text is `text-ui-sm` or larger. Do not use `text-[9px]` or `text-[10px]`.
 - Colour: `surface-*` for backgrounds, `ink-*` for text, `status-*` (`active`, `done`, `pending`, `queued`, `idle`, `danger`) for state. Pass a `Status` to primitives rather than picking colours by hand.
 - Countdowns use `Timer` with an absolute `endsAt`; it updates itself once a second, so the parent does not need to subscribe to the tick.
 - Subscribe to narrow store slices (single fields or `useShallow`), never `useGameStore(s => s.state)`.
+- Migrated panels live in `src/ui/features/<feature>`. Derive data with selectors in `src/game/selectors` and keep components presentational. For rolling trends, use `useRateHistory` (`src/ui/hooks`); it is never saved.
 
 The legacy sections below still describe panels that have not been migrated yet.
 
@@ -200,7 +201,7 @@ Always include directly under `<SectionHeader>` in every system card:
 
 ## HoverCard / Tooltip
 
-- Use `HoverCard` from `ResourceBar.tsx` for pill tooltips in the HUD.
+- Use `GameTooltip` with `TT.*` content for HUD tooltips. (`ResourceBar` and its private `HoverCard` were removed with the activity rail.)
 - The card's `scroll` listener must check `cardRef.contains(e.target)` before dismissing — inner scroll must never close the card.
 - Scrollable inner content: `overflowY: 'auto', maxHeight: '65vh'`.
 
@@ -224,7 +225,7 @@ Never put queue management controls (create project, add crafts) in the Overview
 | Panel-level card | `ManufacturingCard`, `MiningCard` |
 | Within-panel section | `MfgProjectRow`, `ProjectRow`, `UpgradeCard` |
 | Shared UI primitive | `FlairProgressBar`, `ActivityBar`, `StatPill`, `MasteryBar` |
-| HUD element | `ResourceBar`, `ProjectsPill`, `EnergyPill` |
+| HUD element | `ActivityRail`, `CreditsReadout`, `TopBar` |
 
 ---
 

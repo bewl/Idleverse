@@ -30,7 +30,7 @@ export function Meter({ value, status = 'active', label, size = 'sm', showValue 
           style={{ width: `${fraction * 100}%` }}
         />
       </div>
-      {showValue && <span className="w-10 shrink-0 text-right font-num text-ui-2xs text-ink-muted">{text}</span>}
+      {showValue && <span className={cx('shrink-0 whitespace-nowrap text-right font-num text-ui-2xs text-ink-muted', valueText ? 'min-w-10' : 'w-10')}>{text}</span>}
     </div>
   );
 }
