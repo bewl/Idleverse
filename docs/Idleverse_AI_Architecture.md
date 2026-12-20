@@ -126,9 +126,10 @@ src/
     combat.types.ts  — CombatOrder, NpcGroupDef, CombatLogEntry
   ui/
     components/     — shared UI primitives (GameTooltip, GameDropdown, NavTag, SystemUnlockCard, NotificationCenter, TutorialOverlay)
-    dev/            — DevPanel (cheat/debug panel)
+    dev/            — DevPanel (cheat/debug panel), PrimitiveGallery (DEV-only, open with ?gallery)
     effects/        — StarField, StarfieldBackground
     hooks/          — viewport and device-capability helpers for responsive panel layouts
+    primitives/     — command UI building blocks (Panel, ListRow, StatusDot, Meter, Timer, ActionButton, Segmented, Sheet, Inspector) and format helpers
     shell/          — CommandShell (map-centric shell): TopBar, SceneLayer, DockRail, DockPanel, SettingsMenu, NotificationLayer, OfflineSummaryBanner, dockConfig
     panels/
       InboxPanel.tsx
@@ -283,6 +284,10 @@ The bottom status strip should be treated as a flexible live data bar, not a raw
 is expected to summarize high-value operational and economic state in a slim single-row chip layout with
 immediately visible status and rate text, then use tooltip drill-downs for deeper inspection without duplicating
 full Overview cards.
+
+#### `ui/primitives`
+
+Shared building blocks for the command UI, exported from `@/ui/primitives`. They take a semantic `Status` (`active`, `done`, `pending`, `queued`, `idle`, `danger`) rather than raw colours, and use the Tailwind tokens added for the overhaul: `font-ui` and `font-num`, the `text-ui-*` type scale, and the `surface-*`, `ink-*`, and `status-*` colours. `Timer` takes an absolute end time and re-renders itself once a second through `useNow`, a single shared interval, so components that show countdowns do not need to subscribe to the per-tick game state. Pure helpers (`formatCountdown`, `formatRate`, `formatPercent`, `timerProgress`) live in `format.ts` and are unit-tested. A DEV-only gallery (`ui/dev/PrimitiveGallery.tsx`, loaded with `?gallery`) shows every primitive; it is lazy-loaded behind `import.meta.env.DEV` and is not in the production bundle.
 
 #### `ui/panels`
 

@@ -13,6 +13,18 @@ Every UI decision follows three rules:
 
 ---
 
+## Command UI primitives (new and migrated code)
+
+The Map-Centric Command UI Overhaul is replacing the legacy panel styling below. Code in `ui/shell`, `ui/primitives`, and any panel being migrated must use the shared primitives and tokens instead of the legacy type table:
+
+- Import building blocks from `@/ui/primitives`: `Panel`, `PanelHeader`, `SectionLabel`, `ListRow`, `Stat`, `StatusDot`, `StatusChip`, `Meter`, `Timer`, `ActionButton`, `IconButton`, `Segmented`, `Sheet`, `Inspector`. Run the dev server and open `?gallery` to see them all.
+- Type: `font-ui` (Inter) for text, `font-num` (JetBrains Mono) for numbers only. Sizes come from the `text-ui-2xs` (11px, uppercase labels only) through `text-ui-2xl` scale; body text is `text-ui-sm` or larger. Do not use `text-[9px]` or `text-[10px]`.
+- Colour: `surface-*` for backgrounds, `ink-*` for text, `status-*` (`active`, `done`, `pending`, `queued`, `idle`, `danger`) for state. Pass a `Status` to primitives rather than picking colours by hand.
+- Countdowns use `Timer` with an absolute `endsAt`; it updates itself once a second, so the parent does not need to subscribe to the tick.
+- Subscribe to narrow store slices (single fields or `useShallow`), never `useGameStore(s => s.state)`.
+
+The legacy sections below still describe panels that have not been migrated yet.
+
 ## Visual Language
 
 ### Colour Semantics

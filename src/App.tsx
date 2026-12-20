@@ -1,8 +1,11 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { useUiStore } from '@/stores/uiStore';
 import { syncAudioSettings, unlockAudio } from '@/game/audio/soundEvents';
 import { CommandShell } from '@/ui/shell/CommandShell';
+
+const PrimitiveGallery = import.meta.env.DEV ? lazy(() => import('@/ui/dev/PrimitiveGallery')) : null;
+const showGallery = PrimitiveGallery !== null && new URLSearchParams(window.location.search).has('gallery');
 
 function App() {
   const tick = useGameStore(s => s.tick);
@@ -73,6 +76,14 @@ function App() {
       window.removeEventListener('keydown', unlock);
     };
   }, []);
+
+  if (showGallery && PrimitiveGallery) {
+    return (
+      <Suspense fallback={null}>
+        <PrimitiveGallery />
+      </Suspense>
+    );
+  }
 
   return <CommandShell />;
 }

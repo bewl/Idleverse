@@ -1000,11 +1000,6 @@ a:hover .idleverse-icon--interactive .idleverse-icon__particle--c,
   font-family: Inter, system-ui, sans-serif;
 }
 
-.shell-num {
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-}
-
 .shell-topbar {
   position: relative;
   z-index: 60;
@@ -1062,20 +1057,6 @@ a:hover .idleverse-icon--interactive .idleverse-icon__particle--c,
 
 .shell-icon-btn:hover { border-color: rgba(148, 163, 184, 0.45); color: #f1f5f9; }
 .shell-icon-btn--active { border-color: rgba(34, 211, 238, 0.5); color: #a5f3fc; }
-
-.shell-text-btn {
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(15, 23, 42, 0.8);
-  color: #e2e8f0;
-  font-size: 13px;
-  font-weight: 500;
-  transition: border-color 0.15s;
-}
-
-.shell-text-btn:hover { border-color: rgba(148, 163, 184, 0.45); }
 
 .shell-panel {
   background: rgba(7, 10, 20, 0.96);

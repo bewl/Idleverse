@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { useUiStore } from '@/stores/uiStore';
 import { ThemedIcon } from '@/ui/components/ThemedIcon';
+import { IconButton } from '@/ui/primitives';
 import { NotificationDrawer, NotificationToastStack, getUnreadNotificationCount } from '@/ui/components/NotificationCenter';
 
 function useOpenNotificationSource() {
@@ -72,20 +73,20 @@ export function InboxButton() {
 
   return (
     <div ref={wrapperRef} className="relative">
-      <button
-        type="button"
-        className={`shell-icon-btn relative ${drawerOpen ? 'shell-icon-btn--active' : ''}`}
-        onClick={toggleDrawer}
-        aria-label={`Notifications, ${unreadCount} unread`}
+      <IconButton
+        label={`Notifications, ${unreadCount} unread`}
+        active={drawerOpen}
         aria-expanded={drawerOpen}
+        className="relative"
+        onClick={toggleDrawer}
       >
         <ThemedIcon icon="inbox" size={18} tone={unreadCount > 0 ? '#22d3ee' : '#cbd5e1'} interactive />
         {unreadCount > 0 && (
-          <span className="shell-num absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-cyan-400 px-1 text-[11px] font-bold text-slate-950">
+          <span aria-hidden="true" className="absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-cyan-400 px-1 font-num text-ui-2xs font-bold text-slate-950">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
-      </button>
+      </IconButton>
 
       {drawerOpen && (
         <div className="absolute right-0 top-[calc(100%+0.5rem)] z-[65]">

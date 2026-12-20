@@ -4,6 +4,9 @@ import { playUiSave, unlockAudio } from '@/game/audio/soundEvents';
 import { SCENES } from '@/ui/shell/dockConfig';
 import { InboxButton } from '@/ui/shell/NotificationLayer';
 import { SettingsMenu } from '@/ui/shell/SettingsMenu';
+import { ActionButton, Segmented, cx } from '@/ui/primitives';
+
+const SCENE_OPTIONS = SCENES.map(scene => ({ value: scene.panelId, label: scene.label }));
 
 interface TopBarProps {
   compact: boolean;
@@ -26,43 +29,29 @@ export function TopBar({ compact, devOpen, onToggleDev }: TopBarProps) {
   return (
     <header className="shell-topbar">
       <div className="flex min-w-0 items-center gap-3">
-        <span className="select-none text-sm font-bold uppercase tracking-[0.18em] text-cyan-400">Idleverse</span>
-        {!compact && <span className="truncate text-sm text-slate-300">{corpName}</span>}
+        <span className="select-none font-ui text-ui-sm font-bold uppercase tracking-[0.18em] text-cyan-400">Idleverse</span>
+        {!compact && <span className="truncate font-ui text-ui-sm text-ink-muted">{corpName}</span>}
       </div>
 
-      <div role="group" aria-label="Map scale" className="shell-segmented">
-        {SCENES.map(scene => {
-          const isActive = scene.panelId === scenePanel;
-          return (
-            <button
-              key={scene.panelId}
-              type="button"
-              aria-pressed={isActive}
-              className={`shell-segmented-btn ${isActive ? 'shell-segmented-btn--active' : ''}`}
-              onClick={() => navigate(scene.panelId)}
-            >
-              {scene.label}
-            </button>
-          );
-        })}
-      </div>
+      <Segmented label="Map scale" options={SCENE_OPTIONS} value={scenePanel} onChange={navigate} />
 
       <div className="flex items-center gap-2">
         <InboxButton />
         {import.meta.env.DEV && (
-          <button
-            type="button"
-            className={`shell-text-btn ${devOpen ? 'border-amber-500/60 text-amber-300' : ''}`}
+          <ActionButton
+            size="sm"
+            aria-pressed={devOpen}
+            className={cx(devOpen && 'border-amber-500/60 text-amber-300')}
             onClick={onToggleDev}
             title="Dev admin panel (Ctrl+`)"
           >
             Dev
-          </button>
+          </ActionButton>
         )}
         <SettingsMenu />
-        <button type="button" className="shell-text-btn" onClick={() => { void handleSave(); }}>
+        <ActionButton size="sm" onClick={() => { void handleSave(); }}>
           Save
-        </button>
+        </ActionButton>
       </div>
     </header>
   );
