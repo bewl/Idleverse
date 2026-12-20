@@ -66,6 +66,18 @@ export type PanelId =
   | 'starmap'
   | 'system';
 
+export type ScenePanelId = Extract<PanelId, 'starmap' | 'system' | 'overview'>;
+
+export const SCENE_PANEL_IDS: readonly ScenePanelId[] = ['starmap', 'system', 'overview'];
+
+export function isScenePanel(panelId: PanelId): panelId is ScenePanelId {
+  return (SCENE_PANEL_IDS as readonly PanelId[]).includes(panelId);
+}
+
+function sceneFor(panelId: PanelId, fallback: ScenePanelId): ScenePanelId {
+  return isScenePanel(panelId) ? panelId : fallback;
+}
+
 export type EntityType = 'fleet' | 'pilot' | 'ship' | 'wing' | 'skill' | 'resource' | 'system' | 'anomaly' | 'panel';
 
 export type InboxView = 'all' | 'unread' | 'alerts' | 'messages';
@@ -183,6 +195,7 @@ function routeEquals(left: NavigationHistoryEntry, right: NavigationHistoryEntry
 
 interface UiStore {
   activePanel: PanelId;
+  scenePanel: ScenePanelId;
   focusTarget: FocusTarget | null;
   /** DEV-only: multiplier applied to the 1 s tick interval. Default 1.0. */
   devTimeScale: number;
@@ -194,6 +207,7 @@ interface UiStore {
   activeToasts: ActiveToastEntry[];
   tutorialOverlayOpen: boolean;
   navigate(panelId: PanelId, focus?: FocusTarget): void;
+  closeDock(): void;
   goBack(): void;
   restoreHistory(historyId: string): void;
   clearFocus(): void;
@@ -214,7 +228,8 @@ interface UiStore {
 }
 
 export const useUiStore = create<UiStore>((set) => ({
-  activePanel: 'overview',
+  activePanel: 'starmap',
+  scenePanel: 'starmap',
   focusTarget: null,
   devTimeScale: 1.0,
   collapsedInfoSections: loadCollapsedInfoSections(),
@@ -237,6 +252,7 @@ export const useUiStore = create<UiStore>((set) => ({
 
     return {
       activePanel: panelId,
+      scenePanel: sceneFor(panelId, state.scenePanel),
       focusTarget: focus ?? null,
       navigationHistory: shouldPush
         ? [...state.navigationHistory, currentEntry].slice(-24)
@@ -248,6 +264,7 @@ export const useUiStore = create<UiStore>((set) => ({
     const previousEntry = state.navigationHistory[state.navigationHistory.length - 1];
     return {
       activePanel: previousEntry.panelId,
+      scenePanel: sceneFor(previousEntry.panelId, state.scenePanel),
       focusTarget: previousEntry.focusTarget,
       panelStates: {
         ...state.panelStates,
@@ -262,6 +279,7 @@ export const useUiStore = create<UiStore>((set) => ({
     const targetEntry = state.navigationHistory[index];
     return {
       activePanel: targetEntry.panelId,
+      scenePanel: sceneFor(targetEntry.panelId, state.scenePanel),
       focusTarget: targetEntry.focusTarget,
       panelStates: {
         ...state.panelStates,
@@ -270,6 +288,11 @@ export const useUiStore = create<UiStore>((set) => ({
       navigationHistory: state.navigationHistory.slice(0, index),
     };
   }),
+  closeDock: () => set((state) => (
+    isScenePanel(state.activePanel)
+      ? state
+      : { activePanel: state.scenePanel, focusTarget: null }
+  )),
   clearFocus: () => set({ focusTarget: null }),
   setDevTimeScale: (scale) => set({ devTimeScale: scale }),
   setInfoSectionCollapsed: (sectionId, collapsed) => set((state) => {

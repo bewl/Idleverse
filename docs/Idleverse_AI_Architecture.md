@@ -89,7 +89,7 @@ src/
     audio/          — procedural Web Audio manager + semantic sound event helpers
     balance/        — constants.ts (tick rates, upgrade growth rate, haul times)
     core/           — tick runner, game loop
-    galaxy/         — galaxy generation, system graph, NPC group seeding, warp timing helpers
+    galaxy/         — galaxy generation (positions and systems cached per seed; treat results as read-only), system graph, NPC group seeding, warp timing helpers
     hooks/          — useResourceRates and other computed hooks
     notifications/  — notification aggregation, inbox entry builders, toast policy
     offline/        — offline progress catch-up calculation
@@ -129,7 +129,7 @@ src/
     dev/            — DevPanel (cheat/debug panel)
     effects/        — StarField, StarfieldBackground
     hooks/          — viewport and device-capability helpers for responsive panel layouts
-    layouts/        — GameLayout (nav + panel switcher)
+    shell/          — CommandShell (map-centric shell): TopBar, SceneLayer, DockRail, DockPanel, SettingsMenu, NotificationLayer, OfflineSummaryBanner, dockConfig
     panels/
       InboxPanel.tsx
       FleetPanel.tsx
@@ -153,7 +153,7 @@ src/
 
     Dense command-deck KPI rows are now expected to converge on a shared compact metric primitive in `ui/components` instead of panel-local `CommandMetric` copies. The architectural goal is data density, not reduced fidelity: labels, values, and one line of support meta remain available, but padding, vertical rhythm, and deck wrapper spacing should stay closer to the tighter Fleet panel baseline than to the older padded Market and Industry card style. Interactive KPI cards must remain whole-surface buttons rather than shrinking into small nested controls.
 
-    `GameLayout` now uses the horizontal bottom navigation bar as the primary navigation shell at all screen sizes. The old large-screen left sidebar path is no longer the default shell, so panel content should assume a persistent bottom navigation reserve instead of relying on a desktop-only side rail. Responsive layout branching should happen from shared viewport hooks in `ui/hooks`, not by reintroducing panel-local shell assumptions.
+    `CommandShell` (in `ui/shell`) replaced `GameLayout` and the seven-tab bottom navigation as part of the Map-Centric Command UI Overhaul. A scene (Galaxy, System, or HQ) is always on screen behind a top bar, a left dock rail, and the `ResourceBar` status strip at the bottom. Other panels open from the dock as a wide panel over the scene; on phone widths the rail becomes a bottom tab bar and the dock panel fills the screen. Responsive layout branching should happen from shared viewport hooks in `ui/hooks`, not by reintroducing panel-local shell assumptions.
 
     `SystemPanel` now splits into a presentation shell plus a dedicated `SystemSceneCanvas` renderer. The panel still owns browsing state, selected-body state, anomaly mode, docking/POS actions, mining-assignment detail, and the derivation of local convoy contacts, while the new canvas owns constrained orbit camera controls, hit-testing, and scene rendering for bodies, fleets, and local structures. Arrival presentation is now simulation-backed: fleets and hauling wings record `recentTransitArrival` snapshots in save-backed state, and the canvas only consumes that state instead of inventing arrival previews on its own. The renderer now fills the scene shell by explicit parent-bounds positioning instead of relying on flex sizing from the outer panel, which keeps the compact System view from collapsing to a partial-height canvas. This keeps the operational logic in the panel while isolating the camera-heavy rendering path into its own file.
 
@@ -267,12 +267,19 @@ entirely from production builds. Toggle with Ctrl+\`.
 
 Visual-only components with no game logic (e.g., `StarField.tsx`).
 
-#### `ui/layouts`
+#### `ui/shell`
 
-Top-level layout wrapper (`GameLayout.tsx`). Holds nav sidebar, resource bar, panel switcher.
-Uses `useUiStore` for `activePanel` rather than local state.
+The top-level shell (`CommandShell.tsx`), mounted by `App.tsx`. Zones:
 
-The persistent top bar should be treated as a flexible live data bar, not a raw inventory strip. `ResourceBar.tsx`
+- `TopBar`: corp name, the Galaxy / System / HQ scale switch, inbox drawer button, dev toggle, settings menu, save.
+- `SceneLayer`: the persistent scene. Galaxy renders `StarMapPanel` and stays mounted while hidden so its camera survives scale switches; System renders `SystemPanel`; HQ renders `OverviewPanel` until a dedicated HQ view exists.
+- `DockRail` and `DockPanel`: dock items and their panels are declared in `dockConfig.ts` and filtered by unlock keys. A dock item with several unlocked panels (Industry: Mining, Refining, Manufacturing) shows them as tabs in the dock header.
+- `ResourceBar` sits at the bottom as the status strip until the activity rail replaces it.
+- `NotificationLayer` (inbox drawer and toasts) and `OfflineSummaryBanner` overlay the scene.
+
+Shell components subscribe to narrow store slices (single fields or `useShallow` arrays) so the shell itself does not re-render on every tick. Escape closes an open dock panel unless a popover is open or focus is in a text field.
+
+The bottom status strip should be treated as a flexible live data bar, not a raw inventory strip. `ResourceBar.tsx`
 is expected to summarize high-value operational and economic state in a slim single-row chip layout with
 immediately visible status and rate text, then use tooltip drill-downs for deeper inspection without duplicating
 full Overview cards.
@@ -294,6 +301,7 @@ distinct from `gameStore`. This is critical because `NavTag` components rendered
 // src/stores/uiStore.ts
 interface UiStore {
   activePanel: PanelId;
+  scenePanel: ScenePanelId;       // 'starmap' | 'system' | 'overview'
   focusTarget: FocusTarget | null;
   devTimeScale: number;           // DEV only
   collapsedInfoSections: Record<string, boolean>;
@@ -305,6 +313,7 @@ interface UiStore {
   tutorialOverlayOpen: boolean;
 
   navigate(panelId: PanelId, focus?: FocusTarget): void;
+  closeDock(): void;
   goBack(): void;
   restoreHistory(historyId: string): void;
   clearFocus(): void;
@@ -353,7 +362,7 @@ Shared UI telemetry should stay decision-oriented. The old `ActivityBar` present
 
 The Inbox follows the same separation strictly: durable notification records live in save-backed `GameState.notifications`, while the drawer-open flag, toast queue, Inbox filter state, and selected Inbox entry remain in `uiStore` because they are presentational runtime state rather than simulation state.
 
-The tutorial uses the same split intentionally. Canonical tutorial progress lives in save-backed `GameState.tutorial` so onboarding is scoped to each save, while the active overlay visibility is stored in `uiStore.tutorialOverlayOpen` because the shell is still a presentation concern. The onboarding shell itself is now behind a temporary feature flag in `src/game/progression/tutorialSequence.ts`: while that flag is off, new or restarted saves initialize straight into a skipped tutorial state and `GameLayout` suppresses the resume control instead of presenting a dead onboarding affordance. When the flag is re-enabled, the same shell still drives cross-panel Fleet, Star Map, System, and Mining steps by reusing `panelStates` and `focusTarget` rather than introducing a separate tutorial-only router.
+The tutorial uses the same split intentionally. Canonical tutorial progress lives in save-backed `GameState.tutorial` so onboarding is scoped to each save, while the active overlay visibility is stored in `uiStore.tutorialOverlayOpen` because the shell is still a presentation concern. The onboarding shell itself is now behind a temporary feature flag in `src/game/progression/tutorialSequence.ts`: while that flag is off, new or restarted saves initialize straight into a skipped tutorial state and the shell shows no tutorial control instead of presenting a dead onboarding affordance. When the flag is re-enabled, the same shell still drives cross-panel Fleet, Star Map, System, and Mining steps by reusing `panelStates` and `focusTarget` rather than introducing a separate tutorial-only router.
 
 `navigationHistory` stores the UI-only back stack. Each history entry captures the previous panel, focus target, and the leaving panel's snapshot from `panelStates`, allowing a breadcrumb or Back action to restore the view the player actually left instead of only reopening a panel shell.
 
@@ -364,7 +373,7 @@ type FocusTarget = { entityType: EntityType; entityId: string };
 **Rule:** never put UI-only transient state (active tab, open/closed panel, highlight state)
 into `gameStore`. `gameStore` is for persistent game simulation state only.
 
-`GameLayout.tsx` now owns a compact breadcrumb row and Back control driven entirely by `useUiStore`. Navigation initiated from sidebar buttons, mobile nav, and `NavTag` chips all feeds the same history stack.
+`activePanel` still names whatever the player is looking at, so every existing `navigate()` call keeps working. Scene panels (`starmap`, `system`, `overview`) also update `scenePanel`; any other panel opens in the dock over the current scene, and the dock is open exactly when `activePanel` is not a scene panel. `closeDock()` returns to `scenePanel`. `goBack()` and `restoreHistory()` follow the same rule. The dock header shows a Back control while the history stack is non-empty; the breadcrumb row from the old layout was removed.
 
 ## Tooltip System
 
@@ -512,13 +521,13 @@ Avoid deeply tangled state relationships when possible.
 
 Fleet state now includes fleet commanders, wing commanders, hauling-wing cargo holds, and typed `wings` on each `PlayerFleet`. New-game defaults in `src/stores/initialState.ts` seed a starter fleet, starter ship, Corp HQ, and an initial populated mining wing so the opening state is immediately operational.
 
-`notifications.entries` is the durable player-facing event log. New entries are aggregated centrally from the tick seam in `gameStore.tick()` using `src/game/notifications/notification.logic.ts`, then capped to a rolling history window. `GameLayout.tsx` consumes that state to drive the top-bar scrollable Inbox drawer, the persistent Inbox panel, the shared sidebar/mobile Inbox route, and the transient toast layer.
+`notifications.entries` is the durable player-facing event log. New entries are aggregated centrally from the tick seam in `gameStore.tick()` using `src/game/notifications/notification.logic.ts`, then capped to a rolling history window. `ui/shell/NotificationLayer.tsx` consumes that state to drive the top-bar Inbox drawer and the transient toast layer, and the Inbox dock item opens the full Inbox panel.
 
 The notification UI intentionally stays summary-first. `NotificationCenter.tsx` renders dense shared rows for both the drawer and the Inbox feed, while `InboxPanel.tsx` keeps the full message body and archival metadata in a separate detail pane with its own scroll container. User-facing `Dismiss` controls still map to the save-backed archive model instead of introducing a second delete state.
 
 Notification noise is tuned centrally rather than in UI code. `src/game/notifications/notification.logic.ts` suppresses whole-fleet mining auto-haul arrival updates by checking `miningOriginSystemId`, preserving manually issued fleet-travel arrivals while keeping automation loops from spamming the durable command log.
 
-`tutorial` is a small save-backed onboarding progress model. `src/game/progression/tutorialSequence.ts` owns both the ordered step registry and the derived presentation payload for the overlay, plus the temporary `TUTORIAL_ENABLED` gate that currently keeps the onboarding shell dormant for fresh saves while preserving the implementation for later re-enable. The registry still derives a deterministic first remote mining destination from the generated galaxy so Fleet, Star Map, System, and Mining onboarding can target real reachable content without adding tutorial-only save state. `gameStore` owns save-backed mutations such as skip, restart, explicit step completion, and immediate reevaluation after actions like fleet dispatch or mining-wing assignment. `GameLayout.tsx` mounts the visual tutorial shell, routes step CTAs back through existing panel navigation and panel-state restoration, and, when the feature flag is on, enforces the guided interaction lock by floating only the current tutorial target above a fixed blocker layer.
+`tutorial` is a small save-backed onboarding progress model. `src/game/progression/tutorialSequence.ts` owns both the ordered step registry and the derived presentation payload for the overlay, plus the temporary `TUTORIAL_ENABLED` gate that currently keeps the onboarding shell dormant for fresh saves while preserving the implementation for later re-enable. The registry still derives a deterministic first remote mining destination from the generated galaxy so Fleet, Star Map, System, and Mining onboarding can target real reachable content without adding tutorial-only save state. `gameStore` owns save-backed mutations such as skip, restart, explicit step completion, and immediate reevaluation after actions like fleet dispatch or mining-wing assignment. The old `GameLayout` tutorial overlay and interaction lock were removed with the shell replacement; `CommandShell` does not mount `TutorialOverlay`. Re-enabling the tutorial requires new anchors in the command shell (tracked in the Map-Centric Command UI Overhaul plan).
 
 `systems.market` now carries a two-sided lightweight economy model instead of a sell-only panel wrapper. Local prices still come from deterministic per-system demand plus live pressure, but manual sells now resolve against the player's current local market and remote buys derive delivered quotes from visible station markets plus a route-aware delivery surcharge. The save-backed market state still stays intentionally small: base prices, auto-sell posture, lifetime sale totals, and lifetime buy spend live in `GameState`, while search filters and browser emphasis remain panel-local presentation state inside `MarketPanel.tsx`. `market.logic.ts` owns the quote math and pressure effects, `gameStore.ts` owns immediate buy and sell mutations, and the rebuilt `MarketPanel` uses compact collapsible sections rather than a single always-open dense table.
 
