@@ -77,6 +77,81 @@ One paragraph describing what this plan is trying to achieve and why it matters.
 
 ---
 
+# Initiative — Map-Centric Command UI Overhaul
+> **Status:** Active
+> **Last updated:** December 2026
+> **Depends on:** Galaxy lookup caching and narrow store selectors (performance pre-work, slice 0 below)
+
+## Goal
+
+Replace the seven-tab, system-by-system shell with a single command view where the map is always on screen. The galaxy, system, or HQ scene is a persistent backdrop that never unmounts; fleets, industry, market, and pilots open as docked panels over it on desktop and as bottom sheets on phone. A persistent activity rail shows every running timer. This makes the game read as "directing a corporation across a galaxy" rather than "browsing management tabs", fixes the low-density desktop screens, and reuses the existing canvas renderers as the centerpiece.
+
+Visual mockup (desktop and phone): https://claude.ai/artifact/2LPSsNTDWffy69YHBvafeA
+
+## Decisions
+
+- Primary player is the optimizer: dense panels, visible rates and numbers, sortable lists, table views where useful.
+- Desktop first: the docked-panel layout is built and tuned on desktop, then adapted to phone sheets.
+- Full replace, no classic shell: the game is unreleased, so the command shell replaces `GameLayout` outright. Panels not yet migrated open inside the shell in their current form, in a wide panel over the map.
+- First review point is after slices 0 and 1.
+- Styling stays hand-rolled Tailwind; no third-party component library.
+
+## Progress
+
+- **Slice 0 (done, December 2026):** galaxy positions and systems are cached per seed in `galaxy.gen.ts`; a single-system lookup dropped from about 0.6 ms to effectively zero, and a full galaxy from about 2.7 ms to zero after the first call. Vitest is set up (`npm test`, also run in the deploy workflow) with tests that pin galaxy output to pre-cache hashes and check tick determinism, tick immutability, and offline-progress determinism. Deviation: narrow selectors were applied to the new shell only. The existing panels still subscribe to the whole `state` and re-render once per tick while open; each panel gets narrowed when it is migrated in slice 4, since those files are being rewritten anyway.
+- **Slice 1 (done, December 2026):** `CommandShell` replaced `GameLayout` (see `ui/shell` in the architecture doc). Deviation: `GalaxyGridView` was not extracted yet. The Galaxy scene hosts the whole `StarMapPanel`, including its own filters, intel, and route-planner chrome, and stays mounted while hidden so its camera survives scale switches. Extraction moves to slice 3, where the inspector takes over that chrome. HQ shows `OverviewPanel` for now, and `ResourceBar` sits at the bottom as the status strip until the activity rail exists. On phone widths the dock rail becomes a bottom tab bar and dock panels open full screen.
+
+## Scope
+
+- **Shell zones:** top status bar (credits and rate, ore and HQ storage, inbox, settings, scale switch), left command dock, one docked panel, right context inspector, bottom activity rail. Phone: compact top strip, floating scale switch, bottom sheet with peek and expanded states, five-item tab bar (Map, Fleets, Industry, Market, More).
+- **Scale switch:** Galaxy renders the extracted `GalaxyGridView`; System renders `SystemSceneCanvas`; HQ renders a new industry-floor view (initially a simple facility layout). Camera state persists per scale because the scene layer no longer unmounts.
+- **Information architecture mapping:**
+
+  | Current tab | New home |
+  |---|---|
+  | Overview | Dissolved: status bar, activity rail, and inspector cover live state; progression guidance moves to an Objectives entry under More |
+  | Inbox | Top-bar inbox drawer (unchanged behavior) |
+  | Skills | Pilots panel (corp skills as a section, pilot skills per pilot) |
+  | Mining | Fleets panel plus the inspector for a selected system or belt |
+  | Fleet | Fleets panel (fleets, wings, ships); hangar as a sub-view |
+  | Manufacturing, Reprocessing | Industry panel (one ore-to-goods pipeline view: reprocessing, manufacturing, research sections) |
+  | Market | Market panel; trade routes draw on the galaxy map |
+  | Map, System | The persistent scene layer and scale switch |
+
+- **Map-list linking:** hovering or selecting a row in any panel (fleet, belt, job, route) highlights its object on the map; selecting on the map opens the inspector and can focus the matching panel row.
+- **Design system:** Inter for UI text, JetBrains Mono for numbers only. Minimum 12px text (13–14px body), labels at 4.5:1 contrast or better. Keep the existing semantic colors (cyan active, emerald complete, amber pending, violet queued). Shared primitives: `Panel`, `Sheet`, `ListRow`, `StatusDot`, `Meter`, `Timer`, `ActionButton`, `Inspector`.
+- **Out of scope:** simulation, balance, or save-format changes; new gameplay systems; a third-party component library.
+
+## Implementation Outline
+
+0. **Performance pre-work.** Memoize `generateGalaxyPositions` and `generateGalaxy` by seed. Replace `useGameStore(s => s.state)` subscriptions with narrow selectors or `useShallow`. Required so the always-mounted scene and panels do not re-render the whole tree every tick.
+1. **Shell and scene layer.** Build `CommandShell` with the five zones and a `SceneLayer` that hosts the existing canvases. Extract `GalaxyGridView` from `StarMapPanel.tsx` and lift camera state into the layer. The shell replaces `GameLayout` and the seven-tab bottom nav; existing panels open from the dock in a wide panel over the map until they are migrated.
+2. **Primitives and tokens.** Add Tailwind theme tokens for the type scale and semantic colors, and build the shared primitives listed in Scope. No panel migrations yet.
+3. **Activity rail and inspector.** Extract `GalaxyGridView` from `StarMapPanel.tsx` and move the map's intel and route-planner chrome into the shell inspector. Build a `selectRunningTimers` selector that merges skill, manufacturing, reprocessing, research, transit, haul, and belt-respawn timers. Build an inspector for system, belt, fleet, and station targets, driven by `uiStore.focusTarget`.
+4. **Panel migrations, one at a time:** Fleets (largest and most map-linked), then Industry (merging Manufacturing and Reprocessing), Market, and Pilots. Each migration splits the old 1–4k-line panel file into feature folders as it moves.
+5. **Phone layout.** Bottom-sheet behavior (peek, half, full), tab bar, and touch targets of 44px or more, reusing the drawer patterns from the Mobile-First initiative.
+6. **Cleanup.** Retire `OverviewPanel` and any leftover classic-layout code, then update the UI instructions file to the new standards.
+
+## Risks / Open Questions
+
+- An always-mounted canvas costs GPU and battery on phones; pause the render loop when the scene is fully covered or the tab is hidden.
+- The guided tutorial targets classic-shell anchors and is currently disabled (`TUTORIAL_ENABLED`); it needs new anchors before it is re-enabled.
+- What the HQ scale view should show beyond a facility list.
+- Unmigrated panels were built for full-width tabs and will look cramped or stretched inside the shell until they are migrated.
+
+## Files Likely Affected
+
+- `src/ui/layouts/GameLayout.tsx` (replaced by `src/ui/shell/CommandShell.tsx`)
+- `src/ui/panels/StarMapPanel.tsx`, `src/ui/panels/SystemPanel.tsx`, `src/ui/panels/SystemSceneCanvas.tsx`
+- `src/ui/panels/*` (migrated into feature folders)
+- `src/stores/uiStore.ts`, `src/stores/gameStore.ts` (selectors)
+- `src/game/galaxy/galaxy.gen.ts` (memoization)
+- `src/index.css`, `tailwind.config.js`
+- `.github/instructions/idleverse-ui.instructions.md`
+- `docs/Idleverse_AI_Architecture.md`
+
+---
+
 # Initiative — Mobile-First Responsive Rollout
 > **Status:** Active
 > **Last updated:** March 2026

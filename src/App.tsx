@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { useUiStore } from '@/stores/uiStore';
 import { syncAudioSettings, unlockAudio } from '@/game/audio/soundEvents';
-import { GameLayout } from '@/ui/layouts/GameLayout';
+import { CommandShell } from '@/ui/shell/CommandShell';
 
 function App() {
   const tick = useGameStore(s => s.tick);
@@ -74,7 +74,7 @@ function App() {
     };
   }, []);
 
-  return <GameLayout />;
+  return <CommandShell />;
 }
 
 export default App;

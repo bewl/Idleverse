@@ -136,6 +136,19 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 // ─── Position generation ──────────────────────────────────────────────────
 
+const POSITION_CACHE = new Map<string, Array<{ x: number; y: number; z: number }>>();
+const GALAXY_CACHE = new Map<number, StarSystem[]>();
+const GALAXY_CACHE_LIMIT = 4;
+
+function rememberGalaxy(seed: number, systems: StarSystem[]): StarSystem[] {
+  if (GALAXY_CACHE.size >= GALAXY_CACHE_LIMIT) {
+    const oldest = GALAXY_CACHE.keys().next().value;
+    if (oldest !== undefined) GALAXY_CACHE.delete(oldest);
+  }
+  GALAXY_CACHE.set(seed, systems);
+  return systems;
+}
+
 /**
  * Generates galaxy positions using a jittered Poisson-disc–inspired approach:
  * partition [0,1]² into a grid, jitter within each cell, then shuffle.
@@ -143,6 +156,19 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
  * Z coordinates are generated independently to give galactic elevation spread.
  */
 export function generateGalaxyPositions(seed: number, count: number): Array<{ x: number; y: number; z: number }> {
+  const key = `${seed}:${count}`;
+  const cached = POSITION_CACHE.get(key);
+  if (cached) return cached;
+  if (POSITION_CACHE.size >= GALAXY_CACHE_LIMIT) {
+    const oldest = POSITION_CACHE.keys().next().value;
+    if (oldest !== undefined) POSITION_CACHE.delete(oldest);
+  }
+  const positions = computeGalaxyPositions(seed, count);
+  POSITION_CACHE.set(key, positions);
+  return positions;
+}
+
+function computeGalaxyPositions(seed: number, count: number): Array<{ x: number; y: number; z: number }> {
   const rng = mulberry32(seed ^ 0xdeadbeef);
   const positions: Array<{ x: number; y: number; z: number }> = [];
 
@@ -504,17 +530,19 @@ function shuffled<T>(rng: () => number, arr: T[]): T[] {
 
 // ─── Galaxy-level helpers ──────────────────────────────────────────────────
 
-/** Full generated galaxy (all systems). Memoised externally — call once per seed. */
+/** Full generated galaxy (all systems), cached per seed. Callers must treat the returned array and systems as read-only. */
 export function generateGalaxy(seed: number): StarSystem[] {
+  const cached = GALAXY_CACHE.get(seed);
+  if (cached) return cached;
   const positions = generateGalaxyPositions(seed, GALAXY_SYSTEM_COUNT);
-  return positions.map((pos, i) => generateSystem(seed, i, pos.x, pos.y, pos.z));
+  return rememberGalaxy(seed, positions.map((pos, i) => generateSystem(seed, i, pos.x, pos.y, pos.z)));
 }
 
-/** Get a single system by numeric index — cheaper than generating all. */
+/** Get a single system by numeric index from the cached galaxy. Out-of-range indexes fall back to a system at the galactic centre. */
 export function getSystemByIndex(seed: number, index: number): StarSystem {
-  const positions = generateGalaxyPositions(seed, GALAXY_SYSTEM_COUNT);
-  const pos = positions[index] ?? { x: 0.5, y: 0.5, z: 0.5 };
-  return generateSystem(seed, index, pos.x, pos.y, pos.z);
+  const system = generateGalaxy(seed)[index];
+  if (system) return system;
+  return generateSystem(seed, index, 0.5, 0.5, 0.5);
 }
 
 /** Get a system by ID ('home' returns index 0, 'sys-N' returns index N). */
