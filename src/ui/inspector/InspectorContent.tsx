@@ -10,6 +10,7 @@ import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
 import { FACTION_DEFINITIONS } from '@/game/systems/factions/faction.config';
 import { getStandingLabel, getStationInSystem } from '@/game/systems/factions/faction.logic';
 import { getFleetStorageCapacity, getFleetStoredCargo } from '@/game/systems/fleet/wings.logic';
+import { marketSize, marketTier, type MarketTier } from '@/game/systems/market/marketStock';
 import { RESOURCE_REGISTRY, formatCredits, formatResourceAmount } from '@/game/resources/resourceRegistry';
 import { ActionButton, ListRow, Meter, SectionLabel, Stat, StatusChip, Timer, type Status } from '@/ui/primitives';
 import { listSystemBelts, SECURITY_LABEL, SECURITY_STATUS, systemIndexFromId } from '@/ui/inspector/inspectorData';
@@ -25,6 +26,13 @@ export interface InspectorView {
 interface InspectorContext {
   onRouteTo?: (systemId: string) => void;
 }
+
+/** <summary>How the Intel tab names each market size: an outpost one ship can sway, a town, or a hub that takes a fleet.</summary> */
+const MARKET_TIER_LABEL: Record<MarketTier, { name: string; meta: string }> = {
+  outpost: { name: 'Outpost', meta: 'easy to sway' },
+  town: { name: 'Town', meta: 'takes a few ships' },
+  hub: { name: 'Hub', meta: 'takes a fleet' },
+};
 
 function useSeed(): number {
   return useGameStore(s => s.state.galaxy.seed);
@@ -63,7 +71,7 @@ function useSystemView(systemId: string, context: InspectorContext): InspectorVi
     .map(ship => ship.assignedBeltId as string)));
   const threats = useGameStore(useShallow(s => getAliveNpcGroupsInSystem(s.state, systemId).map(group => `${group.id}|${group.name}|${group.strength}`)));
   const initiateWarp = useGameStore(s => s.initiateWarp);
-  const navigate = useUiStore(s => s.navigate);
+  const enterSystem = useUiStore(s => s.enterSystem);
   const inspect = useUiStore(s => s.inspect);
 
   const system = useMemo(() => getSystemById(seed, systemId), [seed, systemId]);
@@ -71,6 +79,7 @@ function useSystemView(systemId: string, context: InspectorContext): InspectorVi
   const station = useMemo(() => (system ? getStationInSystem(system, seed, systemIndexFromId(systemId)) : null), [seed, system, systemId]);
   const belts = useMemo(() => (system ? listSystemBelts(system) : []), [system]);
   const isCurrent = systemId === currentSystemId;
+  const tier = marketTier(marketSize(seed, systemId));
   const distance = system && current ? unitsToLy(systemDistance(current, system)) : null;
   const now = Date.now();
   const minedCount = new Map<string, number>();
@@ -93,10 +102,11 @@ function useSystemView(systemId: string, context: InspectorContext): InspectorVi
     ),
     body: (
       <>
-        <dl className="grid grid-cols-3 gap-3 px-4 pt-3">
+        <dl className="grid grid-cols-4 gap-3 px-4 pt-3">
           <Stat label="Distance" value={distance === null || isCurrent ? '—' : `${distance.toFixed(1)}`} meta={isCurrent ? 'current' : 'light years'} />
           <Stat label="Belts" value={belts.length} meta={`${system.bodies.length} bodies`} />
           <Stat label="Threats" value={threats.length} tone={threats.length > 0 ? 'negative' : 'default'} meta={threats.length > 0 ? 'hostiles' : 'quiet'} />
+          <Stat label="Market" value={MARKET_TIER_LABEL[tier].name} meta={MARKET_TIER_LABEL[tier].meta} />
         </dl>
 
         {belts.length > 0 && (
@@ -176,7 +186,7 @@ function useSystemView(systemId: string, context: InspectorContext): InspectorVi
             Route here
           </ActionButton>
         )}
-        <ActionButton size="sm" onClick={() => navigate('system', { entityType: 'system', entityId: systemId })}>
+        <ActionButton size="sm" onClick={() => enterSystem(systemId)}>
           Open system
         </ActionButton>
       </>
@@ -196,7 +206,7 @@ function useBeltView(beltId: string, systemId: string): InspectorView {
   const miners = useGameStore(useShallow(s => Object.values(s.state.systems.fleet.ships)
     .filter(ship => ship.systemId === systemId && ship.assignedBeltId === beltId && ship.activity === 'mining')
     .map(ship => ship.id)));
-  const navigate = useUiStore(s => s.navigate);
+  const enterSystem = useUiStore(s => s.enterSystem);
 
   const def = ORE_BELTS[beltId];
   const system = getSystemById(seed, systemId);
@@ -254,7 +264,7 @@ function useBeltView(beltId: string, systemId: string): InspectorView {
       </>
     ) : null,
     footer: (
-      <ActionButton tone="primary" size="sm" onClick={() => navigate('system', { entityType: 'system', entityId: systemId })}>
+      <ActionButton tone="primary" size="sm" onClick={() => enterSystem(systemId)}>
         Assign miners in system
       </ActionButton>
     ),
@@ -346,7 +356,7 @@ function useStationView(systemId: string): InspectorView {
   const seed = useSeed();
   const factions = useGameStore(s => s.state.systems.factions);
   const credits = useGameStore(s => s.state.resources['credits'] ?? 0);
-  const navigate = useUiStore(s => s.navigate);
+  const enterSystem = useUiStore(s => s.enterSystem);
 
   const system = getSystemById(seed, systemId);
   const station = system ? getStationInSystem(system, seed, systemIndexFromId(systemId)) : null;
@@ -393,7 +403,7 @@ function useStationView(systemId: string): InspectorView {
       </>
     ),
     footer: (
-      <ActionButton tone="primary" size="sm" onClick={() => navigate('system', { entityType: 'system', entityId: systemId })}>
+      <ActionButton tone="primary" size="sm" onClick={() => enterSystem(systemId)}>
         Open system
       </ActionButton>
     ),

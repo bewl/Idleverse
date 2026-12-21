@@ -1,6 +1,7 @@
 import type { GameState, OfflineSummary } from '@/types/game.types';
 import { OFFLINE_CAP_SECONDS } from '@/game/balance/constants';
 import { runTick } from '@/game/core/tickRunner';
+import { computeNetWorth } from '@/game/selectors/hq';
 
 /** Simulate offline progress in discrete chunks using the live tick logic. */
 export function processOfflineProgress(
@@ -52,6 +53,15 @@ export function processOfflineProgress(
 
   return {
     newState: { ...currentState, lastUpdatedAt: nowMs },
-    summary: { elapsedSeconds: elapsed, resourcesGained, completedManufacturing, skillsAdvanced, wasCapped, oreHoldFilled: 0 },
+    summary: {
+      elapsedSeconds: elapsed,
+      resourcesGained,
+      completedManufacturing,
+      skillsAdvanced,
+      wasCapped,
+      oreHoldFilled: 0,
+      netWorthBefore: computeNetWorth(state),
+      creditsBefore: resourcesBefore.credits ?? 0,
+    },
   };
 }

@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { useUiStore } from '@/stores/uiStore';
-import type { GameState, NotificationEntry, OfflineSummary, ManufacturingJob, SkillQueueEntry, ReprocessingJob, FleetActivity, PilotTrainingFocus, WingType } from '@/types/game.types';
+import type { GameState, NotificationEntry, OfflineSummary, ManufacturingJob, SkillQueueEntry, ReprocessingJob, FleetActivity, PilotTrainingFocus, TradeRouteMode, WingType } from '@/types/game.types';
 import type { FactionId, RouteSecurityFilter } from '@/types/faction.types';
+import type { GalaxyState } from '@/types/galaxy.types';
 import { createInitialState } from './initialState';
 import { runTick } from '@/game/core/tickRunner';
 import { MANUFACTURING_RECIPES, BLUEPRINT_DEFINITIONS } from '@/game/systems/manufacturing/manufacturing.config';
@@ -10,8 +11,11 @@ import { ORE_BELTS, MINING_UPGRADES } from '@/game/systems/mining/mining.config'
 import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
 import {
   enqueueSkill,
-  dequeueSkill,
-  canTrainSkill,
+  moveSkillQueueEntry,
+  planSkillTraining,
+  prerequisitesMetBy,
+  projectedSkillLevels,
+  removeSkillQueueEntry,
   buildModifiersFromSkills,
   buildUnlocksFromSkills,
 } from '@/game/systems/skills/skills.logic';
@@ -29,7 +33,8 @@ import {
 } from '@/game/progression/tutorialSequence';
 import { appendNotificationEntries, buildTickNotifications } from '@/game/notifications/notification.logic';
 import {
-  applyPricePressure,
+  availableStock,
+  recordMarketTrade,
   calculateSellValue,
   getRemotePurchaseQuote,
 } from '@/game/systems/market/market.logic';
@@ -74,6 +79,13 @@ import { generatePilot, generateRecruitmentOffers } from '@/game/systems/fleet/f
 import { COMMANDER_SKILL_DEFINITIONS } from '@/game/systems/fleet/commander.config';
 import { assignWingToMiningBelt, dispatchHaulerWing, getFleetStoredCargo, getHaulingWings, getOperationalFleetShipIds, hasDispatchedHaulingWing } from '@/game/systems/fleet/wings.logic';
 
+/** <summary>Drops the price-pressure record that saves kept before markets tracked stock.</summary> */
+function withoutLegacyPressure(galaxy: GalaxyState & { systemPressure?: unknown }): GalaxyState {
+  const rest = { ...galaxy };
+  delete rest.systemPressure;
+  return rest;
+}
+
 // ─── Store interface ───────────────────────────────────────────────────────
 
 interface GameStore {
@@ -91,6 +103,10 @@ interface GameStore {
   // Skills
   addSkillToQueue: (skillId: string, targetLevel: 1 | 2 | 3 | 4 | 5) => boolean;
   removeSkillFromQueue: (index: number) => void;
+  /** Queues a skill to a level together with any prerequisites it is missing, prerequisites first. */
+  queueSkillPlan: (skillId: string, targetLevel: 1 | 2 | 3 | 4 | 5) => boolean;
+  /** Moves a skill queue entry; refused when it would put a skill ahead of its prerequisites. */
+  moveSkillInQueue: (from: number, to: number) => boolean;
   clearSkillQueue: () => void;
 
   // Manufacturing
@@ -172,6 +188,7 @@ interface GameStore {
     toSystemId: string;
     resourceId: string;
     amountPerRun: number;
+    mode?: TradeRouteMode;
   }) => boolean;
   deleteTradeRoute: (routeId: string) => void;
   toggleTradeRoute:  (routeId: string) => void;
@@ -229,6 +246,8 @@ interface GameStore {
 }
 
 // ─── Store ─────────────────────────────────────────────────────────────────
+
+const RETURN_SUMMARY_MIN_SECONDS = 300;
 
 export const useGameStore = create<GameStore>((set, get) => ({
   state: createInitialState(),
@@ -403,7 +422,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const def = SKILL_DEFINITIONS[skillId];
     if (!def) return false;
 
-    if (!canTrainSkill(state, skillId)) return false;
+    if (!prerequisitesMetBy(projectedSkillLevels(state.systems.skills), skillId)) return false;
 
     const currentLevel = state.systems.skills.levels[skillId] ?? 0;
     if (targetLevel <= currentLevel) return false;
@@ -433,10 +452,31 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   removeSkillFromQueue: (index) => {
     const { state } = get();
-    const newSkillsState = dequeueSkill(state, index);
+    const newSkillsState = removeSkillQueueEntry(state.systems.skills, index);
+    if (newSkillsState === state.systems.skills) return;
     set({
       state: { ...state, systems: { ...state.systems, skills: newSkillsState } },
     });
+  },
+
+  queueSkillPlan: (skillId, targetLevel) => {
+    const { state } = get();
+    const skills = state.systems.skills;
+    const plan = planSkillTraining(skills, skillId, targetLevel);
+    if (plan.length === 0 || skills.queue.length + plan.length > 50) return false;
+    const queue = [...skills.queue, ...plan];
+    const nextSkills = skills.activeSkillId ? { ...skills, queue } : { ...skills, queue, activeSkillId: queue[0].skillId, activeProgress: 0 };
+    const updatedState = { ...state, systems: { ...state.systems, skills: nextSkills } };
+    set({ state: { ...updatedState, tutorial: evaluateTutorialState(updatedState) } });
+    return true;
+  },
+
+  moveSkillInQueue: (from, to) => {
+    const { state } = get();
+    const newSkillsState = moveSkillQueueEntry(state.systems.skills, from, to);
+    if (newSkillsState === state.systems.skills) return false;
+    set({ state: { ...state, systems: { ...state.systems, skills: newSkillsState } } });
+    return true;
   },
 
   clearSkillQueue: () => {
@@ -838,7 +878,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         market: { ...state.systems.market, lifetimeSold: newLifetime },
       },
       galaxy: basePrice > 0
-        ? applyPricePressure(state.galaxy, resourceId, currentSystemId, sell, 'sell', basePrice)
+        ? recordMarketTrade(state, resourceId, currentSystemId, sell)
         : state.galaxy,
     };
 
@@ -855,7 +895,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { state } = get();
     if (!state.unlocks['system-market']) return false;
 
-    const buyAmount = Math.floor(amount);
+    const buyAmount = Math.min(Math.floor(amount), Math.floor(availableStock(state, resourceId, systemId)));
     if (buyAmount <= 0) return false;
 
     const currentSystemId = state.galaxy.currentSystemId;
@@ -875,7 +915,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const credits = state.resources['credits'] ?? 0;
     if (credits < quote.totalCost) return false;
 
-    const basePrice = state.systems.market.prices[resourceId] ?? quote.unitPrice;
     const newLifetimeBought = {
       ...(state.systems.market.lifetimeBought ?? {}),
       [resourceId]: ((state.systems.market.lifetimeBought ?? {})[resourceId] ?? 0) + quote.totalCost,
@@ -895,7 +934,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           lifetimeBought: newLifetimeBought,
         },
       },
-      galaxy: applyPricePressure(state.galaxy, resourceId, systemId, buyAmount, 'buy', basePrice),
+      galaxy: recordMarketTrade(state, resourceId, systemId, -buyAmount),
     };
 
     set({
@@ -1387,6 +1426,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       buyCostForTransit: 0,
       lastRunProfit:    null,
       totalRunsCompleted: 0,
+      mode:             params.mode ?? 'trade',
     };
 
     set(s => ({
@@ -2255,10 +2295,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       // Patch galaxy if it was added after this save was written
       galaxy:    save.state.galaxy
         ? {
-            ...save.state.galaxy,
+            ...withoutLegacyPressure(save.state.galaxy),
             galacticSliceZ:  save.state.galaxy.galacticSliceZ  ?? 0.5,
             npcGroupStates:  save.state.galaxy.npcGroupStates ?? {},
             anomalies:       save.state.galaxy.anomalies       ?? {},
+            marketStock:     save.state.galaxy.marketStock     ?? {},
           }
         : defaults.galaxy,
     };
@@ -2270,7 +2311,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { newState, summary } = processOfflineProgress(tutorialEvaluatedState, Date.now());
     set({
       state: newState,
-      offlineSummary: summary.elapsedSeconds > 60 ? summary : null,
+      offlineSummary: summary.elapsedSeconds >= RETURN_SUMMARY_MIN_SECONDS ? summary : null,
     });
   },
 
@@ -2286,7 +2327,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     set({
       state: tutorialEvaluatedState,
-      offlineSummary: showSummary && summary.elapsedSeconds > 60 ? summary : null,
+      offlineSummary: showSummary && summary.elapsedSeconds >= RETURN_SUMMARY_MIN_SECONDS ? summary : null,
     });
   },
 

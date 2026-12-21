@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { useUiStore } from '@/stores/uiStore';
-import { ThemedIcon } from '@/ui/components/ThemedIcon';
 import { IconButton } from '@/ui/primitives';
-import { NotificationDrawer, NotificationToastStack, getUnreadNotificationCount } from '@/ui/components/NotificationCenter';
+import { NotificationToastStack } from '@/ui/components/NotificationCenter';
+import { getUnreadNotificationCount } from '@/ui/components/notificationFormat';
 
 function useOpenNotificationSource() {
   const notifications = useGameStore(s => s.state.notifications.entries);
@@ -11,7 +11,6 @@ function useOpenNotificationSource() {
   const navigate = useUiStore(s => s.navigate);
   const setPanelState = useUiStore(s => s.setPanelState);
   const dismissNotificationToast = useUiStore(s => s.dismissNotificationToast);
-  const closeNotificationDrawer = useUiStore(s => s.closeNotificationDrawer);
 
   return useCallback((notificationId: string) => {
     const entry = notifications.find(candidate => candidate.id === notificationId);
@@ -19,7 +18,6 @@ function useOpenNotificationSource() {
 
     markNotificationRead(entry.id);
     dismissNotificationToast(entry.id);
-    closeNotificationDrawer();
 
     if (entry.focusTarget) {
       navigate(entry.focusTarget.panelId, {
@@ -33,79 +31,30 @@ function useOpenNotificationSource() {
 
     setPanelState('inbox', { selectedNotificationId: entry.id });
     navigate('inbox');
-  }, [closeNotificationDrawer, dismissNotificationToast, markNotificationRead, navigate, notifications, setPanelState]);
+  }, [dismissNotificationToast, markNotificationRead, navigate, notifications, setPanelState]);
 }
 
+/** <summary>The top bar inbox button: opens the Inbox panel, with a dot while anything is unread.</summary> */
 export function InboxButton() {
-  const notifications = useGameStore(s => s.state.notifications.entries);
-  const galaxySeed = useGameStore(s => s.state.galaxy.seed);
-  const markAllNotificationsRead = useGameStore(s => s.markAllNotificationsRead);
-  const drawerOpen = useUiStore(s => s.notificationDrawerOpen);
-  const toggleDrawer = useUiStore(s => s.toggleNotificationDrawer);
-  const closeDrawer = useUiStore(s => s.closeNotificationDrawer);
-  const activeView = useUiStore(s => s.panelStates.inbox.activeView ?? 'all');
-  const setPanelState = useUiStore(s => s.setPanelState);
+  const unreadCount = useGameStore(s => getUnreadNotificationCount(s.state.notifications.entries));
+  const inboxOpen = useUiStore(s => s.activePanel === 'inbox');
   const navigate = useUiStore(s => s.navigate);
-  const openSource = useOpenNotificationSource();
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-
-  const unreadCount = useMemo(() => getUnreadNotificationCount(notifications), [notifications]);
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (target && wrapperRef.current?.contains(target)) return;
-      closeDrawer();
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeDrawer();
-    };
-
-    window.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [closeDrawer, drawerOpen]);
+  const closeDock = useUiStore(s => s.closeDock);
 
   return (
-    <div ref={wrapperRef} className="relative">
-      <IconButton
-        label={`Notifications, ${unreadCount} unread`}
-        active={drawerOpen}
-        aria-expanded={drawerOpen}
-        className="relative"
-        onClick={toggleDrawer}
-      >
-        <ThemedIcon icon="inbox" size={18} tone={unreadCount > 0 ? '#22d3ee' : '#cbd5e1'} interactive />
-        {unreadCount > 0 && (
-          <span aria-hidden="true" className="absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-cyan-400 px-1 font-num text-ui-2xs font-bold text-slate-950">
-            {unreadCount > 99 ? '99+' : unreadCount}
-          </span>
-        )}
-      </IconButton>
-
-      {drawerOpen && (
-        <div className="absolute right-0 top-[calc(100%+0.5rem)] z-[65]">
-          <NotificationDrawer
-            entries={notifications}
-            galaxySeed={galaxySeed}
-            activeView={activeView}
-            unreadCount={unreadCount}
-            onChangeView={(view) => setPanelState('inbox', { activeView: view })}
-            onSelect={(entry) => openSource(entry.id)}
-            onOpenInbox={() => {
-              closeDrawer();
-              navigate('inbox');
-            }}
-            onMarkAllRead={markAllNotificationsRead}
-          />
-        </div>
-      )}
-    </div>
+    <IconButton
+      label={`Inbox, ${unreadCount} unread`}
+      active={inboxOpen}
+      aria-pressed={inboxOpen}
+      className="relative"
+      onClick={() => (inboxOpen ? closeDock() : navigate('inbox'))}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 6h16v12H4z" />
+        <path d="m4 7 8 6 8-6" />
+      </svg>
+      {unreadCount > 0 && <span aria-hidden="true" className="absolute right-[7px] top-[7px] h-[7px] w-[7px] rounded-full bg-cyan-400" />}
+    </IconButton>
   );
 }
 

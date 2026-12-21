@@ -3,7 +3,7 @@ import { useGameStore } from '@/stores/gameStore';
 import { getAliveNpcGroupsInSystem } from '@/game/systems/combat/combat.logic';
 import { GameDropdown, type DropdownOption } from '@/ui/components/GameDropdown';
 import { systemDistance, systemSector } from '@/game/galaxy/galaxy.gen';
-import { formatEta, calcWarpDuration } from '@/game/galaxy/travel.logic';
+import { formatEta, calcFleetLegDuration, calcWarpDuration } from '@/game/galaxy/travel.logic';
 import { getFleetTransitWarpMultiplier } from '@/game/systems/fleet/fleet.logic';
 import { unitsToLy } from '@/game/galaxy/route.logic';
 import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
@@ -14,6 +14,8 @@ import { getTutorialFleetTravelContext, isTutorialStepCurrent } from '@/game/pro
 import type { StarSystem } from '@/types/galaxy.types';
 import type { ShipInstance, PlayerFleet } from '@/types/game.types';
 import type { RouteSecurityFilter } from '@/types/faction.types';
+import { OPERATION_LABEL, OPERATION_ORDER, type SystemOperations } from '@/game/selectors/operations';
+import { OPERATION_COLOR, OPERATION_GLYPH } from '@/ui/scene/galaxy/operationsView';
 import { DEFAULT_JUMP_RANGE_LY, MapFilters, ActiveRoute, HoverPreview, RouteDispatchFeedback, DestinationSortMode, DestinationSecurityFilter, DestinationThreatFilter, secColor, secLabel, starTypeGlyph, STAR_COL } from '@/ui/scene/galaxy/galaxyMap.model';
 
 
@@ -51,6 +53,8 @@ export function FilterPanel({
     { key: 'onlyVisited',   label: 'Only Visited',   color: '#22d3ee' },
     { key: 'onlyWithBelts', label: 'Has Ore Belts',  color: '#4ade80' },
     { key: 'hasNullOres',   label: 'Rare Null Ores', color: '#22d3ee' },
+    { key: 'showOperations', label: 'Show Operations', color: '#fde68a' },
+    { key: 'onlyOperations', label: 'Only My Systems', color: '#fde68a' },
   ];
 
   const sections: Array<{ title: string; keys: Array<keyof MapFilters> }> = [
@@ -58,6 +62,7 @@ export function FilterPanel({
     { title: 'Display',       keys: ['showLabels'] },
     { title: 'Discovery',     keys: ['onlyVisited'] },
     { title: 'Resources',     keys: ['onlyWithBelts', 'hasNullOres'] },
+    { title: 'Your Operations', keys: ['showOperations', 'onlyOperations'] },
   ];
 
   return (
@@ -108,6 +113,7 @@ export function FilterPanel({
           { dot: '#fb923c', label: 'Low-sec' },
           { dot: '#f87171', label: 'Null-sec' },
           { dot: '#22d3ee', label: '◉ Rare ores', small: true },
+          ...OPERATION_ORDER.map(kind => ({ dot: OPERATION_COLOR[kind], label: `${OPERATION_GLYPH[kind]} ${OPERATION_LABEL[kind]}`, small: false })),
         ].map((l, i) => (
           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 3 }}>
             <span style={{ width: l.small ? 5 : 7, height: l.small ? 5 : 7, borderRadius: '50%', background: l.dot, flexShrink: 0, opacity: l.small ? 0.6 : 1 }} />
@@ -576,7 +582,9 @@ export function RoutePlanner({
       const from = allSystems.find(system => system.id === activeRoute.path[index]);
       const to = allSystems.find(system => system.id === activeRoute.path[index + 1]);
       if (!from || !to) continue;
-      total += calcWarpDuration(gameState, from, to, routeWarpMultiplier);
+      total += selectedFleet
+        ? calcFleetLegDuration(gameState, from, to, routeWarpMultiplier)
+        : calcWarpDuration(gameState, from, to);
     }
     return total;
   }, [activeRoute, allSystems, gameState, selectedFleet]);
@@ -922,6 +930,7 @@ export function StarSystemHoverCard({
   activeRoute,
   fleetShips,
   playerFleets,
+  operations = null,
 }: {
   hover: HoverPreview;
   sys: StarSystem;
@@ -930,6 +939,7 @@ export function StarSystemHoverCard({
   activeRoute: ActiveRoute | null;
   fleetShips: ShipInstance[];
   playerFleets: PlayerFleet[];
+  operations?: SystemOperations | null;
 }) {
   const gameState = useGameStore(s => s.state);
   const isVisited = !!visitedSystems[sys.id];
@@ -969,7 +979,7 @@ export function StarSystemHoverCard({
       width: 260,
       pointerEvents: 'none',
       background: 'rgba(4,6,22,0.96)',
-      border: `1px solid ${isVisited ? `${starColor}40` : 'rgba(51,65,85,0.45)'}`,
+      border: `1px solid ${starColor}40`,
       borderRadius: 8,
       boxShadow: '0 18px 42px rgba(0,0,0,0.55)',
       overflow: 'hidden',
@@ -986,10 +996,10 @@ export function StarSystemHoverCard({
       }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 8, color: '#334155', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: 3 }}>
-            {isVisited ? 'System Hover' : 'Unknown Signature'}
+            {isCurrent ? 'You are here' : isVisited ? 'Visited system' : 'Not visited yet'}
           </div>
-          <div style={{ fontSize: 12, fontWeight: 700, color: isVisited ? '#f8fafc' : '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {isVisited ? sys.name : '??? Unknown System'}
+          <div style={{ fontSize: 12, fontWeight: 700, color: '#f8fafc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {sys.name}
           </div>
         </div>
         <div style={{
@@ -997,17 +1007,16 @@ export function StarSystemHoverCard({
           fontSize: 9,
           padding: '2px 7px',
           borderRadius: 999,
-          color: isVisited ? secColor(sys.security) : '#475569',
-          border: `1px solid ${isVisited ? `${secColor(sys.security)}35` : 'rgba(71,85,105,0.35)'}`,
-          background: isVisited ? `${secColor(sys.security)}14` : 'rgba(15,23,42,0.6)',
+          color: secColor(sys.security),
+          border: `1px solid ${secColor(sys.security)}35`,
+          background: `${secColor(sys.security)}14`,
         }}>
-          {isVisited ? secLabel(sys.security) : 'Unscanned'}
+          {secLabel(sys.security)}
         </div>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px 12px' }}>
-        {isVisited ? (
-          <>
+        <>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 9, color: '#94a3b8', border: '1px solid rgba(51,65,85,0.65)', borderRadius: 999, padding: '2px 7px', background: 'rgba(15,23,42,0.45)' }}>
                 {starTypeGlyph(sys.starType)} {sys.starType}-type
@@ -1023,6 +1032,24 @@ export function StarSystemHoverCard({
                 </span>
               )}
             </div>
+
+            {operations && operations.entries.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 8px', borderRadius: 6, background: 'rgba(15,23,42,0.6)', border: '1px solid rgba(51,65,85,0.5)' }}>
+                <div style={{ fontSize: 8, color: '#64748b', letterSpacing: '0.1em', textTransform: 'uppercase' }}>Your operations</div>
+                {operations.entries.slice(0, 5).map(entry => (
+                  <div key={`${entry.kind}|${entry.text}`} style={{ display: 'flex', alignItems: 'baseline', gap: 6, fontSize: 10, lineHeight: 1.35 }}>
+                    <span style={{ color: OPERATION_COLOR[entry.kind], width: 12, textAlign: 'center', flexShrink: 0 }}>{OPERATION_GLYPH[entry.kind]}</span>
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ color: OPERATION_COLOR[entry.kind] }}>{OPERATION_LABEL[entry.kind]}</span>
+                      <span style={{ color: '#94a3b8' }}> · {entry.text}</span>
+                    </span>
+                  </div>
+                ))}
+                {operations.entries.length > 5 && (
+                  <div style={{ fontSize: 9, color: '#64748b' }}>and {operations.entries.length - 5} more</div>
+                )}
+              </div>
+            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 14px' }}>
               {[
@@ -1042,7 +1069,7 @@ export function StarSystemHoverCard({
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 8, color: '#64748b', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                {isCurrent ? 'Current Location' : 'Inspectable'}
+                {isCurrent ? 'Current location' : isVisited ? 'Visited' : 'Visit to see prices and threats'}
               </span>
               {hasNullOres && (
                 <span style={{ fontSize: 8, color: '#22d3ee', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
@@ -1093,27 +1120,7 @@ export function StarSystemHoverCard({
             <div style={{ fontSize: 8, color: '#64748b', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
               Click to inspect · double-click to fly in
             </div>
-          </>
-        ) : (
-          <>
-            <div style={{ fontSize: 10, color: '#64748b', lineHeight: 1.45 }}>
-              Scan required to reveal detailed system telemetry.
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 9, color: '#475569' }}>Distance</span>
-                <span style={{ fontSize: 9, color: '#94a3b8', fontFamily: 'monospace' }}>{distLY.toFixed(1)} LY</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 9, color: '#475569' }}>Status</span>
-                <span style={{ fontSize: 9, color: '#64748b', fontFamily: 'monospace' }}>UNKNOWN</span>
-              </div>
-            </div>
-            <div style={{ fontSize: 8, color: '#475569', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-              Click to lock selection before planning a scan or route
-            </div>
-          </>
-        )}
+        </>
       </div>
     </div>
   );

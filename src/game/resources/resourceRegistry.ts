@@ -215,6 +215,7 @@ export function formatCredits(amount: number): string {
   if (amount >= 1_000_000_000) return `${(amount / 1_000_000_000).toFixed(2)}B ISK`;
   if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(2)}M ISK`;
   if (amount >= 1_000) return `${(amount / 1_000).toFixed(1)}K ISK`;
+  if (amount < 100 && !Number.isInteger(amount)) return `${amount.toFixed(2)} ISK`;
   return `${Math.floor(amount).toLocaleString()} ISK`;
 }
 

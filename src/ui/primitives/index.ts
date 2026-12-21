@@ -15,3 +15,7 @@ export { Sparkline } from '@/ui/primitives/Sparkline';
 export { StatusChip, StatusDot } from '@/ui/primitives/StatusDot';
 export { Timer } from '@/ui/primitives/Timer';
 export { useNow } from '@/ui/primitives/useNow';
+export { DockedHeader } from '@/ui/primitives/DockedHeader';
+export { NumberField, Switch } from '@/ui/primitives/Switch';
+export { Dropdown } from '@/ui/primitives/Dropdown';
+export type { DropdownOption } from '@/ui/primitives/Dropdown';

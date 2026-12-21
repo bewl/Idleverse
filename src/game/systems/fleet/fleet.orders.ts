@@ -17,7 +17,7 @@ import type { FleetOrder, RouteSecurityFilter } from '@/types/faction.types';
 import type { StarSystem } from '@/types/galaxy.types';
 import { findRoute } from '@/game/galaxy/route.logic';
 import { generateGalaxy } from '@/game/galaxy/galaxy.gen';
-import { calcWarpDuration } from '@/game/galaxy/travel.logic';
+import { calcFleetLegDuration } from '@/game/galaxy/travel.logic';
 import { computeFleetJumpRange, getFleetTransitWarpMultiplier, getShipTransitWarpMultiplier } from './fleet.logic';
 import { hasDispatchedHaulingWing } from './wings.logic';
 
@@ -46,7 +46,58 @@ function computeRouteLegDurationSeconds(
   const from = getSystemById(systems, route[legIndex]);
   const to = getSystemById(systems, route[legIndex + 1]);
   if (!from || !to) return 1;
-  return calcWarpDuration(state, from, to, extraWarpSpeedMultiplier);
+  return calcFleetLegDuration(state, from, to, extraWarpSpeedMultiplier);
+}
+
+/**
+ * <summary>Estimates how long a fleet takes to fly a planned path, summed leg by leg.</summary>
+ * <param name="path">Ordered system ids from origin to destination, inclusive.</param>
+ * <param name="warpMultiplier">The fleet's transit warp multiplier; 1 for no bonus.</param>
+ * <returns>Total flight time in seconds; 0 for a path with fewer than two systems.</returns>
+ */
+export function estimatePathSeconds(
+  state: GameState,
+  path: string[],
+  warpMultiplier: number,
+  systems: StarSystem[] = generateGalaxy(state.galaxy.seed),
+): number {
+  let totalSeconds = 0;
+  for (let leg = 0; leg < path.length - 1; leg += 1) {
+    totalSeconds += computeRouteLegDurationSeconds(state, path, leg, systems, warpMultiplier);
+  }
+  return totalSeconds;
+}
+
+export interface FleetRoutePreview {
+  path: string[];
+  hops: number;
+  totalLy: number;
+  totalSeconds: number;
+  legSecurity: StarSystem['security'][];
+}
+
+/**
+ * <summary>Plans the route a whole fleet would fly to a destination, without issuing the order.</summary>
+ * <returns>The route with its jump count, distance and estimated flight time, or null when the fleet cannot reach the destination.</returns>
+ */
+export function previewFleetRoute(
+  state: GameState,
+  fleetId: string,
+  destinationId: string,
+  securityFilter: RouteSecurityFilter = 'shortest',
+  systems: StarSystem[] = generateGalaxy(state.galaxy.seed),
+): FleetRoutePreview | null {
+  const fleet = state.systems.fleet.fleets[fleetId];
+  if (!fleet || fleet.currentSystemId === destinationId) return null;
+  const jumpRange = Math.max(fleet.maxJumpRangeLY, computeFleetJumpRange(state, fleet.shipIds));
+  const route = findRoute(systems, fleet.currentSystemId, destinationId, jumpRange, securityFilter);
+  if (!route || route.hops === 0) return null;
+  const warpMultiplier = getFleetTransitWarpMultiplier(state, fleet.shipIds, fleet);
+  let totalSeconds = 0;
+  for (let leg = 0; leg < route.path.length - 1; leg += 1) {
+    totalSeconds += computeRouteLegDurationSeconds(state, route.path, leg, systems, warpMultiplier);
+  }
+  return { path: route.path, hops: route.hops, totalLy: route.totalLy, totalSeconds, legSecurity: route.legSecurity };
 }
 
 export function getShipOrderLegDurationSeconds(
@@ -200,7 +251,7 @@ export function issueFleetOrder(
     currentLeg: 0,
     securityFilter,
     pauseOnArrival,
-    legDepartedAt: Date.now(),
+    legDepartedAt: state.lastUpdatedAt,
     legDurationSeconds: computeRouteLegDurationSeconds(state, route.path, 0, galaxy, getShipTransitWarpMultiplier(state, ship)),
   };
 
@@ -248,6 +299,7 @@ export function cancelFleetOrder(state: GameState, shipId: string): GameState | 
 /**
  * Issue a movement order to an entire fleet group.
  * Uses the fleet's current system as the origin and its maxJumpRangeLY for routing.
+ * The first leg departs at departedAtMs, which defaults to the state's game time.
  * Returns updated GameState or null if no route is found / fleet not found.
  */
 export function issueFleetGroupOrder(
@@ -256,6 +308,7 @@ export function issueFleetGroupOrder(
   destinationId: string,
   securityFilter: RouteSecurityFilter = 'shortest',
   pauseOnArrival = false,
+  departedAtMs: number = state.lastUpdatedAt,
 ): GameState | null {
   const fleet = state.systems.fleet.fleets[fleetId];
   if (!fleet) return null;
@@ -277,7 +330,7 @@ export function issueFleetGroupOrder(
     currentLeg: 0,
     securityFilter,
     pauseOnArrival,
-    legDepartedAt: Date.now(),
+    legDepartedAt: departedAtMs,
     legDurationSeconds: computeRouteLegDurationSeconds(state, route.path, 0, galaxy, getFleetTransitWarpMultiplier(state, fleet.shipIds, fleet)),
   };
 

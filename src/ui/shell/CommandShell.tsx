@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNetWorthSampler } from '@/ui/hooks/useNetWorthHistory';
 import { isScenePanel, useUiStore } from '@/stores/uiStore';
 import { playUiNavigate } from '@/game/audio/soundEvents';
 import { StarField } from '@/ui/effects/StarField';
@@ -7,7 +8,8 @@ import { useResponsiveViewport } from '@/ui/hooks/useResponsiveViewport';
 import { DockPanel } from '@/ui/shell/DockPanel';
 import { DockRail } from '@/ui/shell/DockRail';
 import { ToastLayer } from '@/ui/shell/NotificationLayer';
-import { OfflineSummaryBanner } from '@/ui/shell/OfflineSummaryBanner';
+import { ReturnSummary } from '@/ui/features/return/ReturnSummary';
+import { TutorialLayer } from '@/ui/shell/TutorialLayer';
 import { SceneLayer } from '@/ui/shell/SceneLayer';
 import { TopBar } from '@/ui/shell/TopBar';
 import { ActivityContent, ActivityRail } from '@/ui/shell/ActivityRail';
@@ -27,6 +29,7 @@ export function CommandShell() {
   const [devOpen, setDevOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const viewport = useResponsiveViewport();
+  useNetWorthSampler();
   const didMountRef = useRef(false);
 
   const dockPanelId = isScenePanel(activePanel) ? null : activePanel;
@@ -46,7 +49,6 @@ export function CommandShell() {
     if (!dockPanelId) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || isTypingTarget(event.target)) return;
-      if (useUiStore.getState().notificationDrawerOpen) return;
       if (document.querySelector('.shell-popover')) return;
       closeDock();
     };
@@ -75,7 +77,7 @@ export function CommandShell() {
             <SceneLayer scene={scenePanel} />
           </div>
           {dockPanelId && <DockPanel panelId={dockPanelId} fullscreen={phone} />}
-          <OfflineSummaryBanner />
+          <ReturnSummary />
           <ToastLayer />
           {phone && (
             <Sheet open={activityOpen} onClose={() => setActivityOpen(false)} title="Activity" side="bottom">
@@ -87,6 +89,8 @@ export function CommandShell() {
       </div>
 
       {phone && <DockRail orientation="horizontal" />}
+
+      <TutorialLayer />
 
       {import.meta.env.DEV && <DevPanel open={devOpen} onToggle={() => setDevOpen(open => !open)} />}
     </div>

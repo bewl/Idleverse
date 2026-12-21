@@ -3,6 +3,7 @@ import type { ShipClass } from '@/types/game.types';
 import {
   ActionButton,
   CloseIcon,
+  Dropdown,
   HullGlyph,
   IconButton,
   Inspector,
@@ -41,6 +42,8 @@ export default function PrimitiveGallery() {
   const [tab, setTab] = useState<'queue' | 'history'>('queue');
   const [selected, setSelected] = useState('wing-1');
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [orders, setOrders] = useState('mine');
+  const [hovered, setHovered] = useState<string | null>(null);
 
   return (
     <div className="h-[100dvh] overflow-y-auto bg-surface-950 p-6 font-ui text-ink">
@@ -113,6 +116,26 @@ export default function PrimitiveGallery() {
               value={tab}
               onChange={setTab}
             />
+          </div>
+        </Swatch>
+
+        <Swatch title="Dropdown">
+          <div className="space-y-3">
+            <Dropdown
+              label="Fleet order"
+              value={orders}
+              onChange={setOrders}
+              onHighlight={setHovered}
+              className="w-full"
+              options={[
+                { value: 'mine', label: 'Mine', description: 'Work the nearest belt until holds are full.', group: 'Industry' },
+                { value: 'haul', label: 'Haul', description: 'Carry ore back to HQ.', group: 'Industry' },
+                { value: 'patrol', label: 'Patrol', description: 'Clear hostiles along the route.', group: 'Combat', trailing: <StatusDot status="pending" /> },
+                { value: 'siege', label: 'Siege', description: 'Needs a battleship in the fleet.', group: 'Combat', disabled: true },
+              ]}
+            />
+            <Dropdown label="Action menu" value="" placeholder="Add an order…" onChange={() => undefined} className="w-full" options={[{ value: 'a', label: 'Dock' }, { value: 'b', label: 'Refit' }]} />
+            <p className="text-ui-2xs text-ink-subtle">Hovering: {hovered ?? 'nothing'}</p>
           </div>
         </Swatch>
 

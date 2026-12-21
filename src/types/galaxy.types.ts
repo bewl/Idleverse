@@ -104,6 +104,14 @@ export interface WarpState {
 
 // ─── Galaxy meta ──────────────────────────────────────────────────────────
 
+/** <summary>A market's stock as recorded at its last trade.</summary> */
+export interface MarketStockEntry {
+  /** Units on hand right after the trade. */
+  units: number;
+  /** Game time of the trade, in ms. */
+  at: number;
+}
+
 export interface GalaxyState {
   /** Global seed — all procedural content derives from this. */
   seed: number;
@@ -122,11 +130,10 @@ export interface GalaxyState {
   /** Per-NPC-group dead state. Entry present = group is dead until respawnAt (ms). */
   npcGroupStates: Record<string, { respawnAt: number }>;
   /**
-   * Per-system, per-resource dynamic price pressure (1.0 = neutral).
-   * Selling depresses pressure; buying raises it. Decays to 1.0 at 5%/hour.
-   * Missing entry = 1.0.
+   * Per-system, per-resource market stock recorded at the last trade.
+   * Missing entry = the market holds its normal stock.
    */
-  systemPressure: Record<string, Record<string, number>>;
+  marketStock: Record<string, Record<string, MarketStockEntry>>;
   /**
    * Per-system anomaly lists. Populated lazily on first scan.
    * Key = systemId, value = array of Anomaly objects.

@@ -29,6 +29,8 @@ export interface MapFilters {
   onlyWithBelts: boolean;
   hasNullOres: boolean;
   showLabels: boolean;
+  showOperations: boolean;
+  onlyOperations: boolean;
 }
 
 export interface ActiveRoute {
@@ -58,7 +60,7 @@ export type DestinationSortMode = 'distance-asc' | 'name' | 'security' | 'belts'
 export type DestinationSecurityFilter = 'all' | SystemSecurity;
 export type DestinationThreatFilter = 'all' | 'quiet' | 'hostile';
 
-export type OverlayMode = 'default' | 'resource' | 'fleet' | 'faction';
+export type OverlayMode = 'default' | 'resource' | 'fleet' | 'faction' | 'trade';
 
 export type SectorArchetype = 'core' | 'border' | 'frontier' | 'null-zone' | 'mining-hub' | 'expanse';
 
@@ -155,6 +157,7 @@ export function makeSystemFilter(
   filters: MapFilters,
   searchQuery: string,
   visitedSystems: Record<string, boolean>,
+  operationSystems?: { has: (systemId: string) => boolean } | null,
 ) {
   const q = searchQuery.trim().toLowerCase();
   return (sys: StarSystem): boolean => {
@@ -162,6 +165,7 @@ export function makeSystemFilter(
     if (!filters.lowsec  && sys.security === 'lowsec')  return false;
     if (!filters.nullsec && sys.security === 'nullsec') return false;
     if (filters.onlyVisited && !visitedSystems[sys.id]) return false;
+    if (filters.onlyOperations && operationSystems && !operationSystems.has(sys.id)) return false;
     if (filters.onlyWithBelts && !sys.bodies.some(b => b.type === 'asteroid-belt')) return false;
     if (filters.hasNullOres && !sys.bodies.some(b =>
       b.beltIds.some(id => id === 'belt-arkonite' || id === 'belt-crokitite'),
@@ -317,5 +321,9 @@ export function buildCam3(
 
 export interface GalaxyGridHandle {
   focusSystem: (systemId: string, options?: { distance?: number; phi?: number; durationMs?: number }) => void;
+  /** <summary>Flies the camera into a system's star, past the closest normal zoom, then calls onDone once the flight ends.</summary> */
+  diveInto: (systemId: string, durationMs: number, onDone: () => void) => void;
+  /** <summary>Starts the camera inside a system's star and pulls it back out to a normal view of the system.</summary> */
+  emergeFrom: (systemId: string, durationMs: number) => void;
 }
 

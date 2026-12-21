@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react';
 import { useUiStore, type PanelId, type ScenePanelId } from '@/stores/uiStore';
 import { FleetsPanel } from '@/ui/features/fleets/FleetsPanel';
-import { InboxPanel } from '@/ui/panels/InboxPanel';
-import { ManufacturingPanel } from '@/ui/panels/ManufacturingPanel';
-import { MarketPanel } from '@/ui/panels/MarketPanel';
+import { IndustryPanel } from '@/ui/features/industry/IndustryPanel';
+import { InboxPanel } from '@/ui/features/inbox/InboxPanel';
+import { MarketPanel } from '@/ui/features/market/MarketPanel';
 import { MiningPanel } from '@/ui/panels/MiningPanel';
-import { ReprocessingPanel } from '@/ui/panels/ReprocessingPanel';
-import { SkillsPanel } from '@/ui/panels/SkillsPanel';
+import { SkillsPanel } from '@/ui/features/skills/SkillsPanel';
 import { findDockItem, isDockedPanel } from '@/ui/shell/dockConfig';
 import { useDockUnlocks } from '@/ui/shell/useDockUnlocks';
 import { ActionButton, CloseIcon, IconButton, Segmented, cx } from '@/ui/primitives';
@@ -16,14 +15,14 @@ type DockPanelId = Exclude<PanelId, ScenePanelId>;
 const PANEL_CONTENT: Record<DockPanelId, () => ReactNode> = {
   fleet: () => <FleetsPanel />,
   inbox: () => <InboxPanel />,
-  manufacturing: () => <ManufacturingPanel />,
+  manufacturing: () => <IndustryPanel />,
   market: () => <MarketPanel />,
   mining: () => <MiningPanel />,
-  reprocessing: () => <ReprocessingPanel />,
+  reprocessing: () => <IndustryPanel />,
   skills: () => <SkillsPanel />,
 };
 
-const FULL_HEIGHT_PANELS: ReadonlySet<DockPanelId> = new Set<DockPanelId>(['skills']);
+const STANDALONE_LABELS: Partial<Record<DockPanelId, string>> = { inbox: 'Inbox' };
 
 interface DockPanelProps {
   panelId: DockPanelId;
@@ -38,12 +37,12 @@ export function DockPanel({ panelId, fullscreen }: DockPanelProps) {
   const { isUnlocked } = useDockUnlocks();
   const item = findDockItem(panelId);
   const tabs = item?.panels.filter(isUnlocked) ?? [];
-  const fullHeight = FULL_HEIGHT_PANELS.has(panelId);
+  const label = item?.label ?? STANDALONE_LABELS[panelId] ?? 'Panel';
 
   if (isDockedPanel(panelId)) {
     return (
       <section
-        aria-label={item?.label ?? 'Panel'}
+        aria-label={label}
         className={cx('shell-panel shell-dock-panel shell-dock-panel--docked', fullscreen && 'shell-dock-panel--fullscreen')}
       >
         {PANEL_CONTENT[panelId]()}
@@ -53,15 +52,15 @@ export function DockPanel({ panelId, fullscreen }: DockPanelProps) {
 
   return (
     <section
-      aria-label={item?.label ?? 'Panel'}
+      aria-label={label}
       className={cx('shell-panel shell-dock-panel', fullscreen && 'shell-dock-panel--fullscreen')}
     >
       <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-surface-600/60 px-4 py-2.5">
-        <h1 className="font-ui text-ui-lg font-semibold text-ink-strong">{item?.label ?? 'Panel'}</h1>
+        <h1 className="font-ui text-ui-lg font-semibold text-ink-strong">{label}</h1>
         {tabs.length > 1 && (
           <Segmented
             mode="tabs"
-            label={`${item?.label ?? 'Panel'} sections`}
+            label={`${label} sections`}
             options={tabs.map(tab => ({ value: tab.panelId, label: tab.label }))}
             value={panelId}
             onChange={navigate}
@@ -78,13 +77,9 @@ export function DockPanel({ panelId, fullscreen }: DockPanelProps) {
           </IconButton>
         </div>
       </header>
-      {fullHeight ? (
-        <div className="min-h-0 flex-1 overflow-hidden">{PANEL_CONTENT[panelId]()}</div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="p-3 sm:p-4">{PANEL_CONTENT[panelId]()}</div>
-        </div>
-      )}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="p-3 sm:p-4">{PANEL_CONTENT[panelId]()}</div>
+      </div>
     </section>
   );
 }

@@ -119,7 +119,7 @@ export interface PanelStateMap {
   };
   mining: Record<string, never>;
   manufacturing: {
-    tab?: 'jobs' | 'blueprints';
+    tab?: 'lines' | 'recipes' | 'blueprints';
   };
   reprocessing: {
     selectedOre?: string;
@@ -134,7 +134,7 @@ export interface PanelStateMap {
   };
   starmap: {
     selectedId?: string | null;
-    rightTab?: 'intel' | 'route';
+    rightTab?: 'intel' | 'route' | 'trade';
     routeFrom?: string | null;
     routeTo?: string | null;
     routeFleetId?: string | null;
@@ -206,6 +206,19 @@ function routeEquals(left: NavigationHistoryEntry, right: NavigationHistoryEntry
     && JSON.stringify(left.panelState) === JSON.stringify(right.panelState);
 }
 
+/** <summary>The stage of the zoom between the galaxy map and a system map: diving into the star, arriving in the system, leaving it, or coming back out onto the galaxy.</summary> */
+export type SystemZoomPhase = 'diving' | 'arriving' | 'leaving' | 'emerging';
+
+/** <summary>A zoom between the galaxy map and one system that is playing now.</summary> */
+export interface SystemZoom {
+  systemId: string;
+  phase: SystemZoomPhase;
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
 // ─── Store ─────────────────────────────────────────────────────────────────
 
 interface UiStore {
@@ -219,9 +232,9 @@ interface UiStore {
   dismissedProgressPrompts: Record<string, boolean>;
   panelStates: PanelStateMap;
   navigationHistory: NavigationHistoryEntry[];
-  notificationDrawerOpen: boolean;
   activeToasts: ActiveToastEntry[];
   tutorialOverlayOpen: boolean;
+  systemZoom: SystemZoom | null;
   navigate(panelId: PanelId, focus?: FocusTarget): void;
   closeDock(): void;
   inspect(target: InspectorTarget | null): void;
@@ -233,18 +246,21 @@ interface UiStore {
   toggleInfoSection(sectionId: string): void;
   dismissProgressPrompt(promptId: string): void;
   restoreProgressPrompt(promptId: string): void;
-  openNotificationDrawer(): void;
-  closeNotificationDrawer(): void;
-  toggleNotificationDrawer(): void;
   queueNotificationToasts(notificationIds: string[], durationMs?: number): void;
   dismissNotificationToast(notificationId: string): void;
   pruneNotificationToasts(now?: number): void;
   openTutorialOverlay(): void;
   closeTutorialOverlay(): void;
   setPanelState<K extends PanelId>(panelId: K, nextState: Partial<PanelStateMap[K]>): void;
+  /** <summary>Opens a system map. From the galaxy map it dives into the star first; from anywhere else, or with reduced motion, it opens straight away.</summary> */
+  enterSystem(systemId: string): void;
+  /** <summary>Goes from the system map back to the galaxy map with that system selected, zooming out unless reduced motion is on.</summary> */
+  leaveSystem(systemId: string): void;
+  /** <summary>Moves the zoom to its next stage, or ends it with null.</summary> */
+  setSystemZoom(next: SystemZoom | null): void;
 }
 
-export const useUiStore = create<UiStore>((set) => ({
+export const useUiStore = create<UiStore>((set, get) => ({
   activePanel: 'starmap',
   scenePanel: 'starmap',
   focusTarget: null,
@@ -254,9 +270,9 @@ export const useUiStore = create<UiStore>((set) => ({
   dismissedProgressPrompts: loadDismissedProgressPrompts(),
   panelStates: DEFAULT_PANEL_STATES,
   navigationHistory: [],
-  notificationDrawerOpen: false,
   activeToasts: [],
   tutorialOverlayOpen: true,
+  systemZoom: null,
   navigate: (panelId, focus) => set((state) => {
     const currentEntry = createHistoryEntry(
       state.activePanel,
@@ -336,9 +352,6 @@ export const useUiStore = create<UiStore>((set) => ({
     persistDismissedProgressPrompts(next);
     return { dismissedProgressPrompts: next };
   }),
-  openNotificationDrawer: () => set({ notificationDrawerOpen: true }),
-  closeNotificationDrawer: () => set({ notificationDrawerOpen: false }),
-  toggleNotificationDrawer: () => set((state) => ({ notificationDrawerOpen: !state.notificationDrawerOpen })),
   queueNotificationToasts: (notificationIds, durationMs = 7000) => set((state) => {
     const existingIds = new Set(state.activeToasts.map(entry => entry.notificationId));
     const now = Date.now();
@@ -367,4 +380,22 @@ export const useUiStore = create<UiStore>((set) => ({
       },
     },
   })),
+  enterSystem: (systemId) => {
+    const focus: FocusTarget = { entityType: 'system', entityId: systemId };
+    if (get().activePanel === 'starmap' && !prefersReducedMotion()) {
+      set({ systemZoom: { systemId, phase: 'diving' } });
+      return;
+    }
+    get().navigate('system', focus);
+    set({ systemZoom: prefersReducedMotion() ? null : { systemId, phase: 'arriving' } });
+  },
+  leaveSystem: (systemId) => {
+    if (prefersReducedMotion()) {
+      get().navigate('starmap', { entityType: 'system', entityId: systemId });
+      set({ systemZoom: null });
+      return;
+    }
+    set({ systemZoom: { systemId, phase: 'leaving' } });
+  },
+  setSystemZoom: (next) => set({ systemZoom: next }),
 }));

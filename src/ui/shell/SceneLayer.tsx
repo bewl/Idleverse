@@ -1,8 +1,8 @@
 import type { ScenePanelId } from '@/stores/uiStore';
 import { useGameStore } from '@/stores/gameStore';
 import { GalaxyScene } from '@/ui/scene/galaxy/GalaxyScene';
-import { SystemPanel } from '@/ui/panels/SystemPanel';
-import { OverviewPanel } from '@/ui/panels/OverviewPanel';
+import { SystemView } from '@/ui/scene/system/SystemView';
+import { HqView } from '@/ui/features/hq/HqView';
 
 interface SceneLayerProps {
   scene: ScenePanelId;
@@ -16,14 +16,14 @@ export function SceneLayer({ scene }: SceneLayerProps) {
         {galaxyReady && <GalaxyScene />}
       </div>
       {scene === 'system' && (
-        <div className="h-full">
-          <SystemPanel />
+        <div className="relative h-full">
+          <SystemView />
         </div>
       )}
       {scene === 'overview' && (
         <div className="h-full overflow-y-auto overscroll-contain">
-          <div className="mx-auto w-full max-w-7xl p-3 pb-8 sm:p-4 lg:p-5">
-            <OverviewPanel />
+          <div className="mx-auto w-full max-w-5xl p-3 pb-8 sm:p-4 lg:p-6">
+            <HqView />
           </div>
         </div>
       )}

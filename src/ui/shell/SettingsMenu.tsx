@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { useUiStore } from '@/stores/uiStore';
-import { playUiConfirm, syncAudioSettings, unlockAudio } from '@/game/audio/soundEvents';
+import { playUiConfirm, playUiSave, syncAudioSettings, unlockAudio } from '@/game/audio/soundEvents';
 import { ThemedIcon } from '@/ui/components/ThemedIcon';
 import { ActionButton, IconButton } from '@/ui/primitives';
+import { TUTORIAL_ENABLED, getTutorialProgressSummary, isTutorialActive } from '@/game/progression/tutorialSequence';
 
 export function SettingsMenu() {
   const [open, setOpen] = useState(false);
@@ -15,8 +16,20 @@ export function SettingsMenu() {
   const setAudioEnabled = useGameStore(s => s.setAudioEnabled);
   const setMasterVolume = useGameStore(s => s.setMasterVolume);
   const clearSave = useGameStore(s => s.clearSave);
+  const saveToStorage = useGameStore(s => s.saveToStorage);
+  const corpName = useGameStore(s => s.state.corp.name);
+  const autoSave = useGameStore(s => s.state.settings.autoSave);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const tutorial = useGameStore(s => s.state.tutorial);
+  const tourCounts = useGameStore(s => {
+    const summary = getTutorialProgressSummary(s.state);
+    return `${summary.completedCount}/${summary.totalCount}`;
+  });
+  const skipTutorial = useGameStore(s => s.skipTutorial);
+  const restartTutorial = useGameStore(s => s.restartTutorial);
+  const openTutorialOverlay = useUiStore(s => s.openTutorialOverlay);
+  const closeTutorialOverlay = useUiStore(s => s.closeTutorialOverlay);
   const navigate = useUiStore(s => s.navigate);
-  const closeNotificationDrawer = useUiStore(s => s.closeNotificationDrawer);
 
   useEffect(() => {
     if (!open) return;
@@ -62,9 +75,15 @@ export function SettingsMenu() {
     playUiConfirm();
     clearSave();
     navigate('starmap');
-    closeNotificationDrawer();
     setOpen(false);
     setWipePending(false);
+  };
+
+  const handleSave = async () => {
+    await unlockAudio();
+    playUiSave();
+    saveToStorage();
+    setSavedAt(Date.now());
   };
 
   const volumePercent = Math.round(masterVolume * 100);
@@ -72,7 +91,7 @@ export function SettingsMenu() {
   return (
     <div ref={wrapperRef} className="relative">
       <IconButton
-        label="Settings"
+        label="Menu"
         active={open}
         aria-expanded={open}
         onClick={() => {
@@ -80,12 +99,20 @@ export function SettingsMenu() {
           setWipePending(false);
         }}
       >
-        <ThemedIcon icon="tool" size={18} tone={open ? '#67e8f9' : '#cbd5e1'} interactive />
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
       </IconButton>
 
       {open && (
         <div className="shell-popover absolute right-0 top-[calc(100%+0.5rem)] z-[66] w-[min(22rem,calc(100vw-1.5rem))] p-4">
-          <h2 className="font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">Settings</h2>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="truncate font-ui text-ui-base font-semibold text-ink-strong">{corpName}</h2>
+              <p className="font-ui text-ui-xs text-ink-subtle">{savedAt ? 'Saved just now.' : autoSave ? 'The game saves on its own as you play.' : 'Autosave is off.'}</p>
+            </div>
+            <ActionButton size="sm" onClick={() => { void handleSave(); }}>Save now</ActionButton>
+          </div>
 
           <section className="mt-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
             <div className="flex items-center justify-between gap-3">
@@ -118,6 +145,30 @@ export function SettingsMenu() {
               <span className="w-10 text-right font-num text-ui-xs text-ink-muted">{volumePercent}%</span>
             </label>
           </section>
+
+          {TUTORIAL_ENABLED && !tutorial.completedAt && (
+            <section className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+              <div>
+                <h3 className="font-ui text-ui-sm font-semibold text-ink-strong">Guided tour</h3>
+                <p className="mt-0.5 font-ui text-ui-xs text-ink-subtle">{tourCounts} steps done.</p>
+              </div>
+              <ActionButton
+                size="sm"
+                onClick={() => {
+                  if (isTutorialActive(tutorial)) {
+                    skipTutorial();
+                    closeTutorialOverlay();
+                  } else {
+                    restartTutorial();
+                    openTutorialOverlay();
+                  }
+                  setOpen(false);
+                }}
+              >
+                {isTutorialActive(tutorial) ? 'Skip tour' : 'Resume tour'}
+              </ActionButton>
+            </section>
+          )}
 
           <section className="mt-3 rounded-xl border border-red-500/25 bg-red-950/20 p-3">
             <h3 className="font-ui text-ui-sm font-semibold text-red-200">Wipe save</h3>

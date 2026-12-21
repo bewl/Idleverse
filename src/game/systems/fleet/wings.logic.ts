@@ -311,7 +311,8 @@ function getShipLegDurationSeconds(
 /**
  * Dispatch a fleet's hauling wing (+ optional escort) to Corp HQ.
  * Issues individual FleetOrders so only dispatched ships travel while
- * mining ships remain at the fleet's current system.
+ * mining ships remain at the fleet's current system. The trip departs at
+ * departedAtMs, which defaults to the state's game time.
  * Returns updated GameState or null if dispatch is not possible.
  */
 export function dispatchHaulerWing(
@@ -319,6 +320,7 @@ export function dispatchHaulerWing(
   fleetId: string,
   wingId: string,
   homeSystemId: string,
+  departedAtMs: number = state.lastUpdatedAt,
 ): GameState | null {
   const fleet = state.systems.fleet.fleets[fleetId];
   if (!fleet) return null;
@@ -349,7 +351,7 @@ export function dispatchHaulerWing(
     currentLeg: 0,
     securityFilter: filter,
     pauseOnArrival: false,
-    legDepartedAt: Date.now(),
+    legDepartedAt: departedAtMs,
   };
 
   let newShips = { ...state.systems.fleet.ships };
@@ -511,7 +513,7 @@ export function processWingArrivalAtHQ(
           currentLeg: 0,
           securityFilter: filter,
           pauseOnArrival: false,
-          legDepartedAt: Date.now(),
+          legDepartedAt: nowMs,
         };
         newShips = {
           ...newShips,
@@ -554,7 +556,7 @@ export function processWingArrivalAtHQ(
         currentLeg: 0,
         securityFilter: filter,
         pauseOnArrival: false,
-        legDepartedAt: Date.now(),
+        legDepartedAt: nowMs,
       };
       newShips = {
         ...newShips,

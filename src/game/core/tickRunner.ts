@@ -5,7 +5,7 @@ import { tickSkills } from '@/game/systems/skills/skills.logic';
 import { tickManufacturing, tickResearch } from '@/game/systems/manufacturing/manufacturing.logic';
 import { tickReprocessing } from '@/game/systems/reprocessing/reprocessing.logic';
 import { tickMarket } from '@/game/systems/market/market.logic';
-import { tickPricePressure, tickTradeRoutes } from '@/game/systems/market/market.logic';
+import { recordMarketTrade, tickMarketStock, tickTradeRoutes } from '@/game/systems/market/market.logic';
 import { processUnlocks } from '@/game/progression/unlocks';
 import { tickTravel } from '@/game/galaxy/travel.logic';
 import { tickFleet } from '@/game/systems/fleet/fleet.tick';
@@ -277,9 +277,14 @@ export function runTick(state: GameState, deltaSeconds: number): TickResult {
         newResAfterSell[resourceId] = Math.max(0, (newResAfterSell[resourceId] ?? 0) - sold);
       }
       newResAfterSell['credits'] = (newResAfterSell['credits'] ?? 0) + marketResult.iskGained;
+      let galaxyAfterSell = s.galaxy;
+      for (const [resourceId, sold] of Object.entries(marketResult.resourcesSold)) {
+        if (sold > 0) galaxyAfterSell = recordMarketTrade({ ...s, galaxy: galaxyAfterSell }, resourceId, s.galaxy.currentSystemId, sold);
+      }
       s = {
         ...s,
         resources: newResAfterSell,
+        galaxy: galaxyAfterSell,
         systems: {
           ...s.systems,
           market: {
@@ -442,7 +447,7 @@ export function runTick(state: GameState, deltaSeconds: number): TickResult {
                   },
                 };
               } else {
-                const hauledWingState = dispatchHaulerWing(s, fleetId, haulingWing.id, homeSystemId);
+                const hauledWingState = dispatchHaulerWing(s, fleetId, haulingWing.id, homeSystemId, nowMs);
                 if (hauledWingState) s = hauledWingState;
               }
             }
@@ -489,7 +494,7 @@ export function runTick(state: GameState, deltaSeconds: number): TickResult {
                 },
               },
             };
-            const hauled = issueFleetGroupOrder(s, fleetId, homeSystemId);
+            const hauled = issueFleetGroupOrder(s, fleetId, homeSystemId, 'shortest', false, nowMs);
             if (hauled) s = hauled;
           }
         }
@@ -583,9 +588,13 @@ export function runTick(state: GameState, deltaSeconds: number): TickResult {
       const homeSystemId = s.systems.factions.homeStationSystemId;
       if (homeSystemId) {
         const systemBeltCache = new Map<string, Set<string>>();
+        const tradeRouteFleetIds = new Set(
+          (s.systems.fleet.tradeRoutes ?? []).filter(route => route.enabled).map(route => route.fleetId),
+        );
 
         for (const [fleetId, fleet] of Object.entries(s.systems.fleet.fleets)) {
           if (getHaulingWings(fleet).length > 0) continue;
+          if (tradeRouteFleetIds.has(fleetId)) continue;
           if (fleet.fleetOrder) continue;
 
           const currentSystemBelts = getSystemBeltSet(s.galaxy.seed, fleet.currentSystemId, systemBeltCache);
@@ -645,11 +654,12 @@ export function runTick(state: GameState, deltaSeconds: number): TickResult {
 
         for (const [fleetId, fleet] of Object.entries(s.systems.fleet.fleets)) {
           if (getHaulingWings(fleet).length > 0) continue;
+          if (tradeRouteFleetIds.has(fleetId)) continue;
           if (!fleet.miningOriginSystemId) continue;
           if (fleet.currentSystemId !== homeSystemId) continue;
           if (fleet.fleetOrder) continue;
           if ((fleet.hqOffloadStartedAt ?? null) !== null) continue;
-          const returned = issueFleetGroupOrder(s, fleetId, fleet.miningOriginSystemId);
+          const returned = issueFleetGroupOrder(s, fleetId, fleet.miningOriginSystemId, 'shortest', false, nowMs);
           if (returned) s = returned;
         }
       }
@@ -705,7 +715,7 @@ export function runTick(state: GameState, deltaSeconds: number): TickResult {
     }
 
     // ── 8b. Trade route automation (buy/sell + dispatch) ────────────────
-    s = tickTradeRoutes(s);
+    s = tickTradeRoutes(s, nowMs);
     // ── 8c. Exploration: advance scanning progress, reveal anomalies ──────────
     if (s.unlocks['system-exploration']) {
       const exploResult = tickExploration(s, deltaSeconds);
@@ -729,8 +739,7 @@ export function runTick(state: GameState, deltaSeconds: number): TickResult {
     s = combatResult.newState;
   }
 
-  // ── 10. Price pressure decay (all active system pressure → 1.0) ──────────
-  s = tickPricePressure(s, deltaSeconds);
+  s = tickMarketStock(s);
 
   // ── 11. Advance timestamp ─────────────────────────────────────────────────
   s = { ...s, lastUpdatedAt: nowMs };

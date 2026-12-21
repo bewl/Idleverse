@@ -16,16 +16,6 @@ export function trainingSecondsForNextLevel(skillId: string, currentLevel: numbe
   return skillTrainingSeconds(def.rank, currentLevel + 1);
 }
 
-/** True if all prerequisite skills are met. */
-export function canTrainSkill(state: GameState, skillId: string): boolean {
-  const def = SKILL_DEFINITIONS[skillId];
-  if (!def) return false;
-  if (!def.prerequisiteSkills) return true;
-  return Object.entries(def.prerequisiteSkills).every(
-    ([reqId, minLv]) => (state.systems.skills.levels[reqId] ?? 0) >= minLv,
-  );
-}
-
 /** Seconds remaining until the active training level completes. */
 export function activeTrainingEta(skillsState: SkillsState): number {
   if (!skillsState.activeSkillId) return 0;
@@ -101,12 +91,6 @@ export function enqueueSkill(
 
   const newEntry: SkillQueueEntry = { skillId, targetLevel };
   return { ...state.systems.skills, queue: [...state.systems.skills.queue, newEntry] };
-}
-
-/** Remove an entry from the skill queue by index. */
-export function dequeueSkill(state: GameState, index: number): SkillsState {
-  const queue = state.systems.skills.queue.filter((_, i) => i !== index);
-  return { ...state.systems.skills, queue };
 }
 
 // ─── Tick ──────────────────────────────────────────────────────────────────
@@ -232,4 +216,95 @@ export function tickSkills(state: GameState, deltaSeconds: number): SkillsTickRe
   };
 
   return { newSkillsState: finalSkills, modifierDeltas, unlockDeltas, advanced };
+}
+
+/** <summary>Each skill's level once the skill in training and every queued entry have finished.</summary> */
+export function projectedSkillLevels(skills: SkillsState): Record<string, number> {
+  const projected = { ...skills.levels };
+  if (skills.activeSkillId) {
+    projected[skills.activeSkillId] = Math.max(projected[skills.activeSkillId] ?? 0, (skills.levels[skills.activeSkillId] ?? 0) + 1);
+  }
+  for (const entry of skills.queue) {
+    projected[entry.skillId] = Math.max(projected[entry.skillId] ?? 0, entry.targetLevel);
+  }
+  return projected;
+}
+
+/** <summary>True when every prerequisite of the skill is met by the given levels.</summary> */
+export function prerequisitesMetBy(levels: Record<string, number>, skillId: string): boolean {
+  const def = SKILL_DEFINITIONS[skillId];
+  if (!def) return false;
+  return Object.entries(def.prerequisiteSkills ?? {}).every(([reqId, minLevel]) => (levels[reqId] ?? 0) >= minLevel);
+}
+
+/**
+ * <summary>The queue entries to append, prerequisites first, so the skill reaches the target level.</summary>
+ * <returns>An empty list when the skill already reaches the target once the current queue finishes.</returns>
+ */
+export function planSkillTraining(skills: SkillsState, skillId: string, targetLevel: 1 | 2 | 3 | 4 | 5): SkillQueueEntry[] {
+  const projected = projectedSkillLevels(skills);
+  const plan: SkillQueueEntry[] = [];
+  const visiting = new Set<string>();
+  const visit = (id: string, level: number) => {
+    const def = SKILL_DEFINITIONS[id];
+    if (!def || visiting.has(id) || (projected[id] ?? 0) >= level) return;
+    visiting.add(id);
+    for (const [reqId, minLevel] of Object.entries(def.prerequisiteSkills ?? {})) visit(reqId, minLevel);
+    visiting.delete(id);
+    plan.push({ skillId: id, targetLevel: Math.min(5, level) as SkillQueueEntry['targetLevel'] });
+    projected[id] = level;
+  };
+  visit(skillId, targetLevel);
+  return plan;
+}
+
+function headIsActive(skills: SkillsState): boolean {
+  return !!skills.activeSkillId && skills.queue[0]?.skillId === skills.activeSkillId;
+}
+
+/** <summary>Drops queued entries that would no longer raise a level or whose prerequisites would not be met when they start.</summary> */
+export function pruneSkillQueue(skills: SkillsState): SkillsState {
+  const projected = { ...skills.levels };
+  if (skills.activeSkillId) projected[skills.activeSkillId] = (skills.levels[skills.activeSkillId] ?? 0) + 1;
+  const keepHead = headIsActive(skills);
+  const queue = skills.queue.filter((entry, index) => {
+    if (index === 0 && keepHead) {
+      projected[entry.skillId] = Math.max(projected[entry.skillId] ?? 0, entry.targetLevel);
+      return true;
+    }
+    if (entry.targetLevel <= (projected[entry.skillId] ?? 0) || !prerequisitesMetBy(projected, entry.skillId)) return false;
+    projected[entry.skillId] = entry.targetLevel;
+    return true;
+  });
+  return queue.length === skills.queue.length ? skills : { ...skills, queue };
+}
+
+/**
+ * <summary>Removes a queue entry, then drops anything that depended on it.</summary>
+ * <remarks>The entry in training cannot be removed; when it covers several levels it is cut back to the level in training.</remarks>
+ */
+export function removeSkillQueueEntry(skills: SkillsState, index: number): SkillsState {
+  const entry = skills.queue[index];
+  if (!entry) return skills;
+  if (index === 0 && headIsActive(skills)) {
+    const trainingLevel = (skills.levels[entry.skillId] ?? 0) + 1;
+    if (entry.targetLevel <= trainingLevel) return skills;
+    const queue = [{ ...entry, targetLevel: trainingLevel as SkillQueueEntry['targetLevel'] }, ...skills.queue.slice(1)];
+    return pruneSkillQueue({ ...skills, queue });
+  }
+  return pruneSkillQueue({ ...skills, queue: skills.queue.filter((_, i) => i !== index) });
+}
+
+/**
+ * <summary>Moves a queue entry to another position.</summary>
+ * <returns>The same state when the move touches the entry in training or would put a skill ahead of its prerequisites.</returns>
+ */
+export function moveSkillQueueEntry(skills: SkillsState, from: number, to: number): SkillsState {
+  const first = headIsActive(skills) ? 1 : 0;
+  if (from === to || from < first || to < first || from >= skills.queue.length || to >= skills.queue.length) return skills;
+  const queue = [...skills.queue];
+  const [moved] = queue.splice(from, 1);
+  queue.splice(to, 0, moved);
+  const next = { ...skills, queue };
+  return pruneSkillQueue(next) === next ? next : skills;
 }

@@ -19,6 +19,7 @@ export function Sheet({ open, onClose, title, side = 'right', actions, children,
     if (!open) return;
     const handleKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      if (event.target instanceof Element && event.target.closest('[role="listbox"]')) return;
       event.stopPropagation();
       onClose();
     };

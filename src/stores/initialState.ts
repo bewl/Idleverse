@@ -275,7 +275,7 @@ export function createInitialState(): GameState {
       beltRichnessOverride: {},
       galacticSliceZ: 0.5,
       npcGroupStates: {},
-      systemPressure: {},
+      marketStock: {},
       anomalies: {},
     },
   };

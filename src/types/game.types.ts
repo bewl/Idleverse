@@ -383,7 +383,16 @@ export interface TradeRoute {
   lastRunProfit: number | null;
   /** Total runs completed since route creation. */
   totalRunsCompleted: number;
+  /**
+   * What the route does with its cargo. 'trade' (the default) buys at fromSystem and sells at toSystem.
+   * 'export' loads goods from the corp's own stock at HQ (fromSystem) instead of buying them; lastRunProfit is the gain over selling them at HQ.
+   * 'import' buys at fromSystem and keeps the cargo at HQ (toSystem) for industry instead of selling it; lastRunProfit is the saving over buying at HQ.
+   */
+  mode?: TradeRouteMode;
 }
+
+/** <summary>What a trade route does with its cargo: buy and sell, sell the corp's own goods, or bring goods home for industry.</summary> */
+export type TradeRouteMode = 'trade' | 'export' | 'import';
 
 // ─── Fleet ─────────────────────────────────────────────────────────────────
 
@@ -714,5 +723,9 @@ export interface OfflineSummary {
   wasCapped: boolean;
   /** How many ore-hold hauls were triggered during offline simulation. */
   oreHoldFilled: number;
+  /** Net worth (ISK plus HQ stock at sale value) when the break began. */
+  netWorthBefore?: number;
+  /** ISK held when the break began. */
+  creditsBefore?: number;
 }
 

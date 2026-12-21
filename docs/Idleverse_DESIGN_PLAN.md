@@ -155,6 +155,76 @@ Visual mockup (desktop and phone): https://claude.ai/artifact/2LPSsNTDWffy69YHBv
 
 ---
 
+# Initiative — Map Lens System
+
+**Status:** Active
+
+## Goal
+
+Make the 3D galaxy map the place where players research and plan their next moves. A lens colours stars by one measure and stacks question filters, matching systems light up on the map, and the results lead straight to actions.
+
+## What Was Built (December 2026)
+
+- Lens model in `src/game/selectors/mapLens.ts` (tested): nine measures (price, stock, makers and users, market size, jumps away, ore belts, faction, security, hostile groups), each with a label, description, group (Market, Map, Safety) and whether it needs a visit. Question filters combine with AND; `evaluateLens` returns colour values, matches, the colour scale and ranked results.
+- Map drawing in `GalaxyGridView.tsx`: lens colours on stars, a heat glow on the galactic plane and a column whose height tracks the value; non-matches fade, unknown systems stay faint grey. The lens replaced the old Map / Ore / Trade / Fleets / Factions overlay buttons and the trade tint.
+- Lens panel in `src/ui/scene/galaxy/LensPanel.tsx`: views (built in and saved to localStorage), colour picker, good picker, question builder with editable numbers, a jump origin picker, a note when visit-only readings cover few systems, and a results list that moves the camera, with Route and Trade buttons. Opening the lens when it is off starts on Market size.
+- Shared `Dropdown` primitive in `src/ui/primitives/Dropdown.tsx` (navigation logic in `dropdownNav.ts`, tested): icons, descriptions, trailing marks, group headings, disabled options, full keyboard support, a bottom sheet on phones, and `onHighlight` for previewing a choice. The lens panel uses it for all its menus, with a lens preview on the map while hovering. It covers the rich dropdown planned as step A3b of the UI Overhaul initiative, without search.
+
+## Follow-Up Slices
+
+1. **Move the remaining dropdowns onto `Dropdown`** (Deferred): 11 `SelectField` uses across 6 files still use the browser's built-in select. Move them one at a time, then retire `SelectField` in `src/ui/features/fleets/rosterParts.tsx`.
+2. **Decide how lenses read unvisited systems** (Open): five measures only read visited systems, so they show almost nothing early on. Proposed: makers and users, and ore belts, read every system; prices show an estimate everywhere and the live value where visited; stock and danger stay live only.
+3. **Make the Stock lens meaningful** (Open): stock only moves away from normal through player trading, so the lens is flat in an untouched economy. Needs some natural movement in the economy.
+4. **Trade arcs on the map** (Proposed): routes drawn as arcs rising off the galactic disc, plus the plan and goods ideas from the flat mockups redone in 3D.
+5. **Layout at mid widths** (Proposed): around 1100px wide, the lens panel and the inspector squeeze the map into a narrow strip.
+
+## Files Likely Affected
+
+- `src/game/selectors/mapLens.ts`, `src/ui/scene/galaxy/lensView.ts`, `LensPanel.tsx`, `LensIcons.tsx`, `GalaxyScene.tsx`, `GalaxyGridView.tsx`
+- `src/ui/primitives/Dropdown.tsx`, `dropdownNav.ts`, and every file that uses `SelectField`
+
+---
+
+# Initiative — Map Orders And Leads
+
+**Status:** Active
+
+## Goal
+
+Make the galaxy map the place the player operates from: work is started, watched and adjusted on the map, while menus stay for depth and for things with no place on the map. Ease of use comes first: there is always one obvious next step on screen, the common jobs take two clicks, and advanced tools stay out of the way until wanted.
+
+## Decisions
+
+- Map orders use the actions the game already has (fleet moves, wing-to-belt mining, haul to HQ, trade routes); nothing new is needed underneath.
+- Every order is previewed before it happens: the map shows the route and the card shows the fleet, travel time and payoff, then **Confirm**.
+- The player learns where to act in three ways: **leads** (suggested next moves the game places on the map), **signals** (the player's own operations needing attention) and **lenses** (searching on purpose). Leads come first because they make the map usable without knowing lenses or right-click.
+- Leads only suggest what the player has unlocked, there are only a few at a time, they change slowly, and they can be dismissed. They never pop up over the game.
+- Right-click and drag are shortcuts for experienced players and come after leads; the inspector keeps the same actions as buttons.
+
+## Slices
+
+1. **Leads and the order preview** (Active): `src/game/selectors/leads.ts` works out suggested moves from existing calculations: an idle mining wing and the best free belt in its system, an idle mining fleet with no free belt and the nearest system that has one, a fleet hold ready to haul to HQ, and, with Trade III and a free slot, the best trade, import or export run for an idle fleet. Leads show as markers above their systems and as a short list on the map; picking one moves the camera, draws its route and opens a card with **Confirm** and **Not now**.
+2. **Right-click menu on systems** (built, December 2026): right-click, or long-press on touch, opens a menu grouped as Fleets here (mine the best belt, haul to HQ, patrol), Send a fleet (the three closest free fleets, with jumps and flight time), Running here (pause or resume routes, stop a trip, end combat, recall to HQ) and links to Inspect, Trade and Route. Orders that send a fleet somewhere show a preview with the route drawn on the map before Confirm; others act at once and confirm with a short message. Next-move diamonds on the map are clickable. Model in `src/game/selectors/systemActions.ts` (tested); orders run through `useMapOrders`, shared with leads. Starting a trade route from the menu is still to do.
+
+**Zoom into a system** (built, December 2026): with a system selected on the galaxy map, scrolling or pinching in past the closest zoom fills a "Keep zooming to enter" bar, then the camera dives into the star and the System map grows out of it. Scrolling out on the System map, or its Galaxy button, plays it in reverse and lands back on the galaxy with that system selected. Every Open system button uses the same zoom. The System map now shares the galaxy look: the same black, nebula colours, mono labels, gold selection rings and operation colours, with its star field kept still while the system zooms. Reduced motion skips the animation. State lives in `uiStore.systemZoom`; the camera moves are `diveInto` and `emergeFrom` on the galaxy map handle.
+3. **Fleet orders mode**: select a fleet, reachable systems light up, hover shows the route and time, click or drag to order.
+4. **Drawing trade routes as arcs** with profit per hour, reusing the trade-run calculations.
+- **Operation markers** (built, December 2026): every system with corp operations gets a ring split into coloured arcs, one per kind (HQ, production, mining, trade, combat, outpost, parked fleet), with matching icons beneath once zoomed in. The hover card lists each operation, and the map filters can hide the markers or show only the player's systems. Model in `src/game/selectors/operations.ts` (tested).
+5. **Signals**: quiet pulses at systems with a sold-out route, a full hold, a stalled fleet or hostiles on a route, sharing the leads list.
+6. **Simpler lens panel**: open on the view picker and results, with colours and questions behind **Refine**.
+
+## Risks / Open Questions
+
+- Orders that need two steps (fly there, then mine) are offered as two leads in turn, because fleets hold one order today.
+- Leads must stay cheap to compute; the list refreshes every few seconds rather than every tick.
+- Market events (shortages, gluts) could later feed leads and also give the Stock lens movement.
+
+## Files Likely Affected
+
+- `src/game/selectors/leads.ts` (new), `src/ui/scene/galaxy/LeadsPanel.tsx` (new), `GalaxyScene.tsx`, `GalaxyGridView.tsx`
+
+---
+
 # Initiative — Mobile-First Responsive Rollout
 > **Status:** Active
 > **Last updated:** March 2026

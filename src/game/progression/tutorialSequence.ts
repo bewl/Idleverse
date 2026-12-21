@@ -263,9 +263,9 @@ export function getTutorialDefinitions(state: GameState): TutorialStepDefinition
       id: 'command-deck',
       icon: 'data',
       eyebrow: 'Orientation',
-      title: 'Use Overview as mission control',
-      description: 'Operations is your live status board. Guidance is where Idleverse explains what the next meaningful action is. When you feel lost, this is the place to re-center.',
-      actionLabel: 'Open Guidance mode',
+      title: 'Use HQ as mission control',
+      description: 'HQ shows your net worth and the next move in each part of the game: Command, Produce, Earn and Grow. When you feel lost, this is the place to re-center.',
+      actionLabel: 'Got it',
       completionMode: 'acknowledge',
       panelId: 'overview',
       focusTarget: { panelId: 'overview', entityType: 'panel', entityId: 'overview-guidance', panelSection: 'guidance' },
@@ -380,11 +380,11 @@ export function getTutorialDefinitions(state: GameState): TutorialStepDefinition
       id: 'guidance-handoff',
       icon: firstBranchUnlocked(state) ? 'success' : 'overview',
       eyebrow: 'Handoff',
-      title: firstBranchUnlocked(state) ? 'You have a branch online' : 'Keep using Guidance for the next branch',
+      title: firstBranchUnlocked(state) ? 'You have a branch online' : 'Keep using HQ for the next branch',
       description: firstBranchUnlocked(state)
-        ? 'The corp has moved past the raw starter loop. From here, Overview Guidance keeps translating your state into concrete next steps without forcing a scripted tour.'
-        : 'The first branch is still coming together. Overview Guidance remains the best place to decide whether trade, industry, fleet growth, or exploration deserves the next queue time.',
-      actionLabel: 'Enter Guidance mode',
+        ? 'The corp has moved past the raw starter loop. From here, HQ keeps translating your state into concrete next steps without forcing a scripted tour.'
+        : 'The first branch is still coming together. HQ remains the best place to decide whether trade, industry, fleet growth, or exploration deserves the next queue time.',
+      actionLabel: 'Back to HQ',
       completionMode: 'acknowledge',
       panelId: 'overview',
       focusTarget: { panelId: 'overview', entityType: 'panel', entityId: 'overview-guidance', panelSection: 'guidance' },
@@ -503,10 +503,10 @@ export function getTutorialStepPresentation(state: GameState, stepId: TutorialSt
         ],
         checklist: [
           { label: 'Read the opening briefing', detail: 'Understand that mining is already live and the tutorial will now walk the first payoff chain.', status: 'active' },
-          { label: 'Continue to Overview guidance', detail: 'Use the action button to move into the first guided interface step.', status: 'pending' },
+          { label: 'Continue to HQ', detail: 'Use the action button to move into the first guided interface step.', status: 'pending' },
         ],
         progress: null,
-        uiTerms: ['Overview'],
+        uiTerms: ['HQ'],
         spotlightIds: [],
         allowedInteractionIds: [],
         anchorId: null,
@@ -514,7 +514,7 @@ export function getTutorialStepPresentation(state: GameState, stepId: TutorialSt
     case 'command-deck': {
       const promptCount = state.tutorial.completedStepIds.includes('command-deck') ? 1 : 0;
       return {
-        helperText: 'Only the highlighted Guidance tab is interactive during this step.',
+        helperText: 'Only the highlighted HQ cards are interactive during this step.',
         lockMessage: 'The tutorial is teaching where to recover direction when the game opens up.',
         metrics: [
           { label: 'Live training', value: state.systems.skills.activeSkillId ? 'Online' : 'Idle', tone: state.systems.skills.activeSkillId ? 'cyan' : 'slate' },
@@ -522,10 +522,10 @@ export function getTutorialStepPresentation(state: GameState, stepId: TutorialSt
           { label: 'Tour state', value: `${promptCount + 1} focus point`, tone: 'violet' },
         ],
         checklist: [
-          { label: 'Switch Overview to Guidance', detail: 'The highlighted Guidance tab is where progression advice stays visible after the tour ends.', status: 'active' },
+          { label: 'Read the HQ cards', detail: 'The highlighted cards show the next move in each part of the game, and stay there after the tour ends.', status: 'active' },
         ],
         progress: null,
-        uiTerms: ['Overview', 'Operations', 'Guidance'],
+        uiTerms: ['HQ', 'Command', 'Produce', 'Earn', 'Grow'],
         spotlightIds: ['overview-guidance-tab'],
         allowedInteractionIds: ['overview-guidance-tab'],
         anchorId: 'overview-guidance-tab',
@@ -628,19 +628,19 @@ export function getTutorialStepPresentation(state: GameState, stepId: TutorialSt
     }
     case 'guidance-handoff':
       return {
-        helperText: 'Only the highlighted Guidance tab is interactive for the final handoff.',
-        lockMessage: 'The tutorial ends by handing the player back to the persistent Guidance view, not by dropping them into an empty shell.',
+        helperText: 'Only the highlighted HQ cards are interactive for the final handoff.',
+        lockMessage: 'The tutorial ends by handing the player back to HQ, not by dropping them into an empty shell.',
         metrics: [
           { label: 'Completed steps', value: `${state.tutorial.completedStepIds.length} / ${TUTORIAL_STEP_ORDER.length}`, tone: 'emerald' },
           { label: 'Market', value: marketUnlocked(state) ? 'Online' : 'Locked', tone: marketUnlocked(state) ? 'emerald' : 'amber' },
           { label: 'First branch', value: firstBranchUnlocked(state) ? 'Online' : 'Pending', tone: firstBranchUnlocked(state) ? 'cyan' : 'amber' },
         ],
         checklist: [
-          { label: 'Return to Guidance', detail: 'This is the ongoing surface the player should consult after the scripted lock lifts.', status: 'active' },
+          { label: 'Return to HQ', detail: 'This is the ongoing surface the player should consult after the scripted lock lifts.', status: 'active' },
           { label: 'Release the interface', detail: 'Once this handoff completes, the hard lock is removed and the rest of the game becomes interactive.', status: 'pending' },
         ],
         progress: null,
-        uiTerms: ['Overview', 'Guidance'],
+        uiTerms: ['HQ'],
         spotlightIds: ['overview-guidance-tab'],
         allowedInteractionIds: ['overview-guidance-tab'],
         anchorId: 'overview-guidance-tab',

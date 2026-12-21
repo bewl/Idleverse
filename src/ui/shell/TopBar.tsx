@@ -1,11 +1,9 @@
-import { useGameStore } from '@/stores/gameStore';
 import { useUiStore } from '@/stores/uiStore';
-import { playUiSave, unlockAudio } from '@/game/audio/soundEvents';
 import { SCENES } from '@/ui/shell/dockConfig';
 import { InboxButton } from '@/ui/shell/NotificationLayer';
 import { SettingsMenu } from '@/ui/shell/SettingsMenu';
 import { ActionButton, Segmented, cx } from '@/ui/primitives';
-import { CreditsReadout } from '@/ui/shell/CreditsReadout';
+import { NetWorthReadout } from '@/ui/shell/NetWorthReadout';
 import { useActivitySnapshot } from '@/ui/shell/useActivitySnapshot';
 
 function ActivityButton({ onOpen }: { onOpen: () => void }) {
@@ -27,28 +25,21 @@ interface TopBarProps {
 }
 
 export function TopBar({ compact, devOpen, onToggleDev, onOpenActivity }: TopBarProps) {
-  const corpName = useGameStore(s => s.state.corp.name);
-  const saveToStorage = useGameStore(s => s.saveToStorage);
   const scenePanel = useUiStore(s => s.scenePanel);
   const navigate = useUiStore(s => s.navigate);
 
-  const handleSave = async () => {
-    await unlockAudio();
-    playUiSave();
-    saveToStorage();
-  };
-
   return (
     <header className="shell-topbar">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="select-none font-ui text-ui-sm font-bold uppercase tracking-[0.18em] text-cyan-400">Idleverse</span>
-        {!compact && <span className="truncate font-ui text-ui-sm text-ink-muted">{corpName}</span>}
-        <CreditsReadout compact={compact} />
+      <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-5">
+        {!compact && <span className="select-none font-ui text-ui-sm font-bold uppercase tracking-[0.22em] text-cyan-400">Idleverse</span>}
+        <NetWorthReadout compact={compact} />
       </div>
 
-      <Segmented label="Map scale" options={SCENE_OPTIONS} value={scenePanel} onChange={navigate} />
+      <div className={cx('flex justify-center', compact && 'order-3 w-full')}>
+        <Segmented label="Map scale" options={SCENE_OPTIONS} value={scenePanel} onChange={navigate} />
+      </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-1 items-center justify-end gap-2">
         {onOpenActivity && <ActivityButton onOpen={onOpenActivity} />}
         <InboxButton />
         {import.meta.env.DEV && (
@@ -63,9 +54,6 @@ export function TopBar({ compact, devOpen, onToggleDev, onOpenActivity }: TopBar
           </ActionButton>
         )}
         <SettingsMenu />
-        <ActionButton size="sm" onClick={() => { void handleSave(); }}>
-          Save
-        </ActionButton>
       </div>
     </header>
   );
