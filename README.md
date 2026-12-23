@@ -2,6 +2,10 @@
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
+## GitHub Pages deployment
+
+The Pages workflow tests and builds the app, uploads an artifact named for the workflow attempt, then waits 60 seconds before deployment to mitigate delayed artifact visibility. If GitHub's artifact service takes longer, the deployment can still fail; rerun the job once the service recovers.
+
 Currently, two official plugins are available:
 
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
