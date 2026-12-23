@@ -1,24 +1,23 @@
+import { fleetSlots } from '@/game/paths/focuses';
 import type { GameState, PlayerFleet, ShipClass, ShipInstance } from '@/types/game.types';
 import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
 import { getTotalFleetPayroll } from '@/game/systems/fleet/fleet.logic';
 import { getFleetStorageCapacity, getFleetStoredCargo } from '@/game/systems/fleet/wings.logic';
 import { computeFleetCombatRating } from '@/game/systems/combat/combat.logic';
 import { getFleetMiningResourceRates } from '@/game/hooks/useResourceRates';
+import { fleetState, fleetTransit, type FleetState, type FleetTransit } from '@/game/systems/fleet/fleetState';
+import { beltRespawnAtIn } from '@/game/systems/mining/beltKeys';
+
+export type { FleetState, FleetTransit };
 
 export type FleetKind = 'mining' | 'combat' | 'hauling' | 'empty';
-export type FleetState = 'combat' | 'transit' | 'hauling' | 'mining' | 'idle';
+
+/** <summary>Why a fleet told to mine is bringing in nothing: its hold is full, every belt it works is mined out, or no miner has a pilot.</summary> */
+export type FleetStall = 'hold-full' | 'mined-out' | 'no-pilot';
 
 export interface FleetHullCount {
   shipClass: ShipClass;
   count: number;
-}
-
-export interface FleetTransit {
-  leg: number;
-  legs: number;
-  destinationSystemId: string;
-  endsAt: number | null;
-  durationSeconds: number | null;
 }
 
 export interface FleetSummary {
@@ -36,6 +35,8 @@ export interface FleetSummary {
   combatRating: number;
   oreRate: number;
   commanderId: string | null;
+  stall: FleetStall | null;
+  stallEndsAt: number | null;
 }
 
 export interface FleetOverview {
@@ -91,28 +92,14 @@ export function classifyFleet(hulls: FleetHullCount[]): FleetKind {
   return totals[best] > 0 ? best : 'empty';
 }
 
-function fleetTransit(fleet: PlayerFleet): FleetTransit | null {
-  const order = fleet.fleetOrder;
-  if (!order) return null;
-  const legs = Math.max(0, order.route.length - 1);
-  if (legs === 0 || order.currentLeg >= legs) return null;
-  const duration = order.legDurationSeconds;
-  const hasLeg = typeof duration === 'number' && duration > 0 && order.legDepartedAt > 0;
-  return {
-    leg: Math.min(order.currentLeg + 1, legs),
-    legs,
-    destinationSystemId: order.destinationSystemId,
-    endsAt: hasLeg ? order.legDepartedAt + duration * 1000 : null,
-    durationSeconds: hasLeg ? duration : null,
-  };
-}
-
-function fleetState(fleet: PlayerFleet, ships: ShipInstance[], transit: FleetTransit | null): FleetState {
-  if (fleet.combatOrder) return 'combat';
-  if (transit) return 'transit';
-  if (fleet.hqOffloadStartedAt || (fleet.wings ?? []).some(wing => wing.isDispatched)) return 'hauling';
-  if (ships.some(ship => ship.activity === 'mining')) return 'mining';
-  return 'idle';
+function fleetStall(state: GameState, fleet: PlayerFleet, ships: ShipInstance[], holdUsed: number, holdCapacity: number): { stall: FleetStall | null; endsAt: number | null } {
+  const miners = ships.filter(ship => ship.activity === 'mining' && ship.assignedBeltId);
+  if (miners.length === 0) return { stall: null, endsAt: null };
+  if (holdCapacity > 0 && holdUsed >= holdCapacity - 0.5) return { stall: 'hold-full', endsAt: null };
+  const respawns = miners.map(ship => beltRespawnAtIn(state, fleet.currentSystemId, ship.assignedBeltId ?? ''));
+  if (respawns.every(at => at > state.lastUpdatedAt)) return { stall: 'mined-out', endsAt: Math.min(...respawns) };
+  if (!miners.some(ship => ship.assignedPilotId)) return { stall: 'no-pilot', endsAt: null };
+  return { stall: null, endsAt: null };
 }
 
 function fleetOreRate(state: GameState, ships: ShipInstance[], rates: Record<string, number>, totalRate: number): number {
@@ -131,8 +118,9 @@ export function selectFleetSummaries(state: GameState): FleetSummary[] {
     const ships = fleetShips(state, fleet);
     const hulls = countHulls(ships);
     const transit = fleetTransit(fleet);
-    const holdCapacity = getFleetStorageCapacity(fleet, allShips, pilots);
+    const holdCapacity = getFleetStorageCapacity(fleet, allShips, pilots, state.modifiers);
     const holdUsed = getFleetStoredCargo(fleet);
+    const stalled = transit || fleet.fleetOrder ? { stall: null, endsAt: null } : fleetStall(state, fleet, ships, holdUsed, holdCapacity);
     return {
       id: fleet.id,
       name: fleet.name,
@@ -148,6 +136,8 @@ export function selectFleetSummaries(state: GameState): FleetSummary[] {
       combatRating: computeFleetCombatRating(state, fleet.id),
       oreRate: fleetOreRate(state, ships, rates, totalRate),
       commanderId: fleet.commanderId,
+      stall: stalled.stall,
+      stallEndsAt: stalled.endsAt,
     };
   });
 }
@@ -159,7 +149,7 @@ export function selectFleetOverview(state: GameState, summaries: FleetSummary[] 
   const strongest = summaries.reduce<FleetSummary | null>((best, fleet) => (fleet.combatRating > (best?.combatRating ?? 0) ? fleet : best), null);
   return {
     fleetCount: summaries.length,
-    maxFleets: state.systems.fleet.maxFleets,
+    maxFleets: fleetSlots(state),
     shipCount: ships.length,
     reserveShipCount: ships.filter(ship => ship.fleetId === null).length,
     workingCount: summaries.filter(fleet => fleet.state === 'mining' || fleet.state === 'hauling' || fleet.state === 'combat').length,

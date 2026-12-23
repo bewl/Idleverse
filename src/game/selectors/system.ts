@@ -1,12 +1,13 @@
+import { licenceName, meets } from '@/game/licences/licences.logic';
 import type { Anomaly, AnomalyType, GameState, PlayerFleet, FleetWing } from '@/types/game.types';
 import type { CelestialBody, StarSystem } from '@/types/galaxy.types';
 import type { OutpostState, StationDefinition } from '@/types/faction.types';
 import { ORE_BELTS } from '@/game/systems/mining/mining.config';
 import { RESOURCE_REGISTRY } from '@/game/resources/resourceRegistry';
-import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
 import { assignWingToMiningBelt } from '@/game/systems/fleet/wings.logic';
 import { getFleetMiningResourceRates } from '@/game/hooks/useResourceRates';
 import { getOutpostInSystem, getStationInSystem } from '@/game/systems/factions/faction.logic';
+import { beltPoolIn, beltRespawnAtIn } from '@/game/systems/mining/beltKeys';
 
 /** <summary>What a single ore deposit inside a belt is doing right now.</summary> */
 export type DepositStatus = 'locked' | 'depleted' | 'mining' | 'free';
@@ -20,6 +21,9 @@ export interface BeltDeposit {
   status: DepositStatus;
   lockedBy: string | null;
   respawnAt: number | null;
+  /** <summary>Units of ore left, and how many the deposit holds when full.</summary> */
+  unitsLeft: number;
+  unitsFull: number;
   miningShips: number;
   miningWingNames: string[];
   ratePerSecond: number;
@@ -35,7 +39,7 @@ export interface ReadyWing {
   currentBeltId: string | null;
 }
 
-/** <summary>The station or outpost in a system and what the corp can do with it.</summary> */
+/** <summary>The station or outpost in a system and what the corporation can do with it.</summary> */
 export interface SystemStructures {
   station: StationDefinition | null;
   outpost: OutpostState | null;
@@ -54,9 +58,9 @@ export interface SystemStructures {
 /** <summary>Plain-language names for each anomaly type.</summary> */
 export const ANOMALY_LABEL: Record<AnomalyType, string> = {
   'ore-pocket': 'Ore pocket',
-  'data-site': 'Data site',
-  'relic-site': 'Relic site',
-  'combat-site': 'Combat site',
+  'data-site': 'Archive',
+  'relic-site': 'Ruin',
+  'combat-site': 'Hideout',
   wormhole: 'Wormhole',
 };
 
@@ -72,11 +76,13 @@ export const BODY_LABEL: Record<CelestialBody['type'], string> = {
   'lava-world': 'Lava world',
 };
 
-function sumRates(rates: Record<string, number>): number {
+/** <summary>The total of a set of rates.</summary> */
+export function sumRates(rates: Record<string, number>): number {
   return Object.values(rates).reduce((sum, value) => sum + value, 0);
 }
 
-function withOnlyShips(state: GameState, keep: (shipId: string) => boolean): GameState {
+/** <summary>The state as if only the kept ships existed, for measuring what they do on their own.</summary> */
+export function withOnlyShips(state: GameState, keep: (shipId: string) => boolean): GameState {
   const ships = Object.fromEntries(Object.entries(state.systems.fleet.ships).filter(([shipId]) => keep(shipId)));
   return { ...state, systems: { ...state.systems, fleet: { ...state.systems.fleet, ships } } };
 }
@@ -114,10 +120,11 @@ export function beltDeposits(state: GameState, systemId: string, body: Celestial
         }
       }
     }
-    const requirement = def.requiredSkill;
-    const locked = !!requirement && (state.systems.skills.levels[requirement.skillId] ?? 0) < requirement.minLevel;
-    const respawnAt = state.systems.mining.beltRespawnAt[beltId] ?? 0;
+    const requirement = def.requiredLicence;
+    const locked = !meets(state, requirement);
+    const respawnAt = beltRespawnAtIn(state, systemId, beltId);
     const depleted = respawnAt > 0 && state.lastUpdatedAt < respawnAt;
+    const unitsFull = Math.floor(def.poolSize * (1 + (state.modifiers['belt-pool-size'] ?? 0)));
     const status: DepositStatus = locked ? 'locked' : depleted ? 'depleted' : miningShips > 0 ? 'mining' : 'free';
     return [{
       beltId,
@@ -125,8 +132,10 @@ export function beltDeposits(state: GameState, systemId: string, body: Celestial
       oreNames: def.outputs.map(output => RESOURCE_REGISTRY[output.resourceId]?.name ?? output.resourceId),
       richness: body.richness[beltId] ?? 1,
       status,
-      lockedBy: locked && requirement ? `${SKILL_DEFINITIONS[requirement.skillId]?.name ?? requirement.skillId} ${requirement.minLevel}` : null,
+      lockedBy: locked && requirement ? licenceName(requirement) : null,
       respawnAt: depleted ? respawnAt : null,
+      unitsLeft: depleted ? 0 : respawnAt > 0 ? unitsFull : Math.min(unitsFull, beltPoolIn(state, systemId, beltId) ?? unitsFull),
+      unitsFull,
       miningShips,
       miningWingNames: wingNames,
       ratePerSecond: miningShips > 0 ? depositRate(state, systemId, beltId) : 0,
@@ -195,7 +204,7 @@ export function systemStructures(state: GameState, system: StarSystem, systemInd
   if (station && !isRegistered) {
     if (!isDocked) registerBlocker = 'Dock here first';
     else if (standing < station.registrationRepRequired) registerBlocker = `Needs ${station.registrationRepRequired} standing (you have ${standing})`;
-    else if (credits < station.registrationCost) registerBlocker = 'Not enough ISK';
+    else if (credits < station.registrationCost) registerBlocker = 'Not enough marks';
   }
   return {
     station,

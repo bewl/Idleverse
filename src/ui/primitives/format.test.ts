@@ -27,7 +27,7 @@ describe('formatCountdown', () => {
 
 describe('formatRate', () => {
   it('signs and scales precision by magnitude', () => {
-    expect(formatRate(12.44, 'ISK')).toBe('+12.4 ISK/s');
+    expect(formatRate(12.44, 'mk')).toBe('+12.4 mk/s');
     expect(formatRate(-0.5)).toBe('−0.50/s');
     expect(formatRate(1234.5, 'ore')).toBe('+1,235 ore/s');
     expect(formatRate(0, 'ore')).toBe('0 ore/s');

@@ -1,11 +1,8 @@
+import { SPACE_NAME } from '@/game/words';
 import type { SystemSecurity, StarSystem } from '@/types/galaxy.types';
 import type { Status } from '@/ui/primitives';
 
-export const SECURITY_LABEL: Record<SystemSecurity, string> = {
-  highsec: 'High-sec',
-  lowsec: 'Low-sec',
-  nullsec: 'Null-sec',
-};
+export const SECURITY_LABEL: Record<SystemSecurity, string> = SPACE_NAME;
 
 export const SECURITY_STATUS: Record<SystemSecurity, Status> = {
   highsec: 'done',

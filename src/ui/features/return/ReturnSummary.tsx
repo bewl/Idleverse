@@ -2,13 +2,13 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { MINERAL_IDS, ORE_IDS, RESOURCE_REGISTRY, formatCredits, formatResourceAmount } from '@/game/resources/resourceRegistry';
 import { MANUFACTURING_RECIPES } from '@/game/systems/manufacturing/manufacturing.config';
-import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
-import { SKILL_ROMAN } from '@/game/selectors/skills';
 import { buildReturnPlan, computeNetWorth, type ReturnPlanItem } from '@/game/selectors/hq';
 import type { GameState, OfflineSummary } from '@/types/game.types';
-import { ActionButton, Switch, cx } from '@/ui/primitives';
+import { ActionButton, PlaceArt, Switch, cx, type PlaceId } from '@/ui/primitives';
 
 type EventTone = 'done' | 'info' | 'warn';
+
+const PLAN_ART: Record<ReturnPlanItem['id'], PlaceId> = { refine: 'refinery', build: 'factory', sell: 'station' };
 
 const TONE_DOT: Record<EventTone, string> = {
   done: 'bg-emerald-400',
@@ -25,11 +25,6 @@ function formatAway(seconds: number): string {
 
 function buildEvents(summary: OfflineSummary, state: GameState): Array<{ text: string; tone: EventTone }> {
   const events: Array<{ text: string; tone: EventTone }> = [];
-  const topLevels = new Map<string, number>();
-  for (const step of summary.skillsAdvanced) topLevels.set(step.skillId, Math.max(topLevels.get(step.skillId) ?? 0, step.toLevel));
-  for (const [skillId, level] of topLevels) {
-    events.push({ text: `${SKILL_DEFINITIONS[skillId]?.name ?? skillId} ${SKILL_ROMAN[level]} finished training`, tone: 'done' });
-  }
   for (const [recipeId, count] of Object.entries(summary.completedManufacturing)) {
     events.push({ text: `${formatResourceAmount(count, 0)} ${MANUFACTURING_RECIPES[recipeId]?.name ?? recipeId} built`, tone: 'done' });
   }
@@ -44,7 +39,6 @@ function buildEvents(summary: OfflineSummary, state: GameState): Array<{ text: s
   if (refined.length > 0) events.push({ text: `Refined ${refined.length} kind${refined.length === 1 ? '' : 's'} of mineral`, tone: 'info' });
   if (state.unlocks['system-reprocessing'] && state.systems.reprocessing.queue.length === 0) events.push({ text: 'The refinery ran out of work and is idle', tone: 'warn' });
   if (state.unlocks['system-manufacturing'] && state.systems.manufacturing.queue.length === 0) events.push({ text: 'The factory ran out of work and is idle', tone: 'warn' });
-  if (!state.systems.skills.activeSkillId) events.push({ text: 'The skill queue ran dry', tone: 'warn' });
   return events;
 }
 
@@ -83,7 +77,6 @@ function ReturnDialog({ summary }: { summary: OfflineSummary }) {
     for (const item of chosen) {
       if (item.id === 'refine') store.queueReprocessing(item.oreId, item.amount);
       if (item.id === 'build') store.queueManufacturing(item.recipeId, item.quantity);
-      if (item.id === 'skill') store.queueSkillPlan(item.skillId, item.level);
       if (item.id === 'sell') {
         for (const oreId of ORE_IDS) {
           if ((useGameStore.getState().state.resources[oreId] ?? 0) >= 1) useGameStore.getState().sellAll(oreId);
@@ -122,10 +115,11 @@ function ReturnDialog({ summary }: { summary: OfflineSummary }) {
         )}
 
         {plan.length > 0 && (
-          <section className="flex flex-col gap-2 rounded-xl border border-surface-600/60 bg-surface-950/50 px-4 py-3">
-            <h3 className="font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">Continue will</h3>
+          <section className="flex flex-col gap-2 rounded-xl bg-slate-400/[0.055] px-4 py-3">
+            <h3 className="font-ui text-ui-xs font-semibold text-ink-muted">Continue will</h3>
             {plan.map(item => (
-              <label key={item.id} className="flex min-h-[36px] items-center gap-3 font-ui">
+              <label key={item.id} className="flex min-h-[44px] items-center gap-3 font-ui">
+                <PlaceArt place={PLAN_ART[item.id]} width={48} height={36} />
                 <Switch label={item.text} checked={!!checked[item.id]} onChange={value => setChecked(previous => ({ ...previous, [item.id]: value }))} />
                 <span className={cx('flex-1 text-ui-sm', checked[item.id] ? 'text-ink-strong' : 'text-ink-muted')}>{item.text}</span>
                 <span className="font-num text-ui-xs text-ink-subtle">{item.detail}</span>
@@ -135,7 +129,7 @@ function ReturnDialog({ summary }: { summary: OfflineSummary }) {
         )}
 
         <div className="flex flex-wrap gap-2">
-          <ActionButton ref={primaryRef} tone="primary" onClick={run}>
+          <ActionButton ref={primaryRef} tone="solid" onClick={run}>
             {chosen.length > 0 ? `Continue · ${chosen.length} action${chosen.length === 1 ? '' : 's'}` : 'Continue'}
           </ActionButton>
           {chosen.length > 0 && <ActionButton tone="ghost" onClick={dismiss}>Just close</ActionButton>}

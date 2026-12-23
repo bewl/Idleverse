@@ -19,7 +19,7 @@ import { ActionButton, Dropdown, IconButton, NumberField, SectionLabel, cx, type
 import { formatCredits } from '@/game/resources/resourceRegistry';
 import { MetricIcon, NoLensIcon, QuestionsIcon, SavedIcon, VisitBadge } from '@/ui/scene/galaxy/LensIcons';
 
-const METRIC_ORDER: LensMetricId[] = ['price', 'stock', 'role', 'marketSize', 'jumps', 'belts', 'faction', 'security', 'danger'];
+const METRIC_ORDER: LensMetricId[] = ['price', 'stock', 'role', 'marketSize', 'npcTraffic', 'events', 'jumps', 'belts', 'faction', 'security', 'danger'];
 const VISIT_HINT_BELOW = 40;
 const FACTION_IDS = Object.keys(FACTION_DEFINITIONS) as Array<keyof typeof FACTION_DEFINITIONS>;
 
@@ -50,6 +50,7 @@ function Legend({ metric, domain }: { metric: LensMetricId; domain: LensEvaluati
     : metric === 'stock' ? ['Short', 'Overstocked']
     : metric === 'role' ? ['Uses', 'Makes']
     : metric === 'jumps' ? ['Near', 'Far']
+    : metric === 'events' ? ['Short', 'Flooded']
     : [formatLensValue(metric, domain[0]), formatLensValue(metric, domain[2])];
   return (
     <div className="px-4">
@@ -93,10 +94,8 @@ function FilterRow({ filter, onChange, onRemove }: { filter: LensFilter; onChang
 }
 
 /**
- * <summary>The lens panel beside the 3D map: pick a view, choose what colours the stars, stack questions that pick out systems, and act on the systems that answer them.</summary>
+ * <summary>The lens panel beside the 3D map: pick a view, choose what colours the stars, and stack questions that pick out systems. It only filters: picking a result shows the system on the map, and orders are given from the system's card.</summary>
  * <param name="onFocus">Selects a system and flies the camera to it.</param>
- * <param name="onRoute">Plans a route to a system.</param>
- * <param name="onTrade">Opens a system's trade runs.</param>
  * <param name="onPreview">Shows a lens on the map while the player hovers a choice, and null when the hover ends.</param>
  */
 export function LensPanel({
@@ -114,8 +113,6 @@ export function LensPanel({
   onOriginChange,
   selectedId,
   onFocus,
-  onRoute,
-  onTrade,
   visitedCount,
   onPreview,
   onClose,
@@ -135,8 +132,6 @@ export function LensPanel({
   onOriginChange: (id: string) => void;
   selectedId: string | null;
   onFocus: (systemId: string) => void;
-  onRoute: (systemId: string) => void;
-  onTrade: (systemId: string) => void;
   visitedCount: number;
   onPreview?: (lens: MapLens | null) => void;
   onClose?: () => void;
@@ -269,6 +264,17 @@ export function LensPanel({
             className="flex-1"
           />
         )}
+        {metric === 'npcTraffic' && (
+          <Dropdown
+            label="NPC routes for"
+            value={lens.npcGood ?? ''}
+            options={[{ value: '', label: 'All goods' }, ...goodOptions]}
+            onChange={npcGood => onLensChange({ ...lens, npcGood })}
+            onHighlight={npcGood => onPreview?.(npcGood === null ? null : { ...lens, npcGood })}
+            menuWidth={240}
+            className="flex-1"
+          />
+        )}
       </div>
       {metric && <div className="pt-2"><Legend metric={metric} domain={evaluation.domain} /></div>}
       {needsVisits && visitedCount < VISIT_HINT_BELOW && (
@@ -341,8 +347,6 @@ export function LensPanel({
                       ].filter(Boolean).join(' · ')}
                     </span>
                   </button>
-                  <ActionButton size="sm" tone="ghost" onClick={() => onRoute(result.systemId)} aria-label={`Plan a route to ${system.name}`}>Route</ActionButton>
-                  <ActionButton size="sm" tone="ghost" onClick={() => onTrade(result.systemId)} aria-label={`Trade runs from ${system.name}`}>Trade</ActionButton>
                 </li>
               );
             })}

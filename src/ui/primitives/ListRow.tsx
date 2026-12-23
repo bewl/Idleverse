@@ -66,7 +66,7 @@ const STAT_TONES: Record<NonNullable<StatProps['tone']>, string> = {
 export function Stat({ label, value, meta, tone = 'default', className }: StatProps) {
   return (
     <div className={cx('min-w-0', className)}>
-      <dt className="truncate font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">{label}</dt>
+      <dt className="truncate font-ui text-ui-xs text-ink-subtle">{label}</dt>
       <dd className={cx('truncate font-num text-ui-lg font-semibold tabular-nums', STAT_TONES[tone])}>{value}</dd>
       {meta && <dd className="truncate font-ui text-ui-xs text-ink-subtle">{meta}</dd>}
     </div>

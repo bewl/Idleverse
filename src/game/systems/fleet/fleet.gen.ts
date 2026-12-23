@@ -19,12 +19,12 @@ const LAST_NAMES = [
 ] as const;
 
 const BACKSTORY_TEMPLATES = [
-  'A former station worker who saw the stars and decided they were better than a cubicle.',
+  'Loaded other people\'s cargo for nine years, then asked what a pilot earns.',
   'Trained as a defense contractor pilot before corporate downsizing ended that career path.',
-  'Third-generation capsuleer from a mid-tier industrial family. Wants to prove themselves.',
+  'Third-generation pilot from a mid-tier industrial family. Wants to prove themselves.',
   'Left a comfortable planetary life chasing rumors of untouched ore fields in deep space.',
   'Ex-military scout with a knack for finding trouble and mining profitable.',
-  'Self-taught capsuleer who bootstrapped certification through salvage and hustle.',
+  'Self-taught pilot who bootstrapped certification through salvage and hustle.',
   'Once flew for a rival corporation — asks few questions, follows orders precisely.',
   'A scholar-turned-pilot who treats every system entry as a data-gathering opportunity.',
   'Grew up aboard a freighter. Space is the only home they have ever known.',
@@ -63,10 +63,10 @@ export function generateFoundingPilot(galaxySeed: number): PilotInstance {
   const portraitSeed = childSeed(galaxySeed, 0);
   return {
     id: 'pilot-0',
-    name: 'New Capsuleer',
+    name: 'Founder',
     isPlayerPilot: true,
     portraitSeed,
-    backstory: 'A lone capsuleer with nothing but a dream and a loaded skill queue.',
+    backstory: 'A lone founder with nothing but a dream and a borrowed ship.',
     hiredAt: Date.now(),
     status: 'idle',
     currentSystemId: 'home',

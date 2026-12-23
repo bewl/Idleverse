@@ -6,12 +6,12 @@ import type { StarSystem } from '@/types/galaxy.types';
 const STATION_PREFIXES: Record<FactionId, string[]> = {
   concordat: ['Celestia', 'Aether', 'Solace', 'Primal', 'Veil', 'Sanctum', 'Mandate', 'Citadel'],
   veldris:   ['Forge',    'Smelter', 'Alloy', 'Guild',  'Trade', 'Ore',     'Refinery', 'Transit'],
-  syndicate: ['Shadow',   'Obsidian', 'Void', 'Black',  'Dark',  'Silence', 'Ruin',    'Skull'],
+  syndicate: ['Shadow',   'Blackglass', 'Void', 'Black',  'Dark',  'Silence', 'Ruin',    'Skull'],
   covenant:  ['Drifter',  'Pilgrim',  'Chart', 'Nomad', 'Ancient', 'Roam',  'Current', 'Passage'],
 };
 
 const STATION_SUFFIXES = [
-  'Platform', 'Outpost', 'Hub', 'Nexus', 'Depot', 'Citadel', 'Station', 'Base', 'Anchorage', 'Port',
+  'Platform', 'Wharf', 'Hub', 'Nexus', 'Exchange', 'Keep', 'Station', 'Base', 'Anchorage', 'Port',
 ];
 
 // ─── Services per faction ─────────────────────────────────────────────────

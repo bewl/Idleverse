@@ -28,7 +28,7 @@ export function PanelHeader({ title, eyebrow, meta, actions, level = 2, classNam
   return (
     <header className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-surface-600/60 px-4 py-2.5', className)}>
       <div className="min-w-0">
-        {eyebrow && <p className="font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">{eyebrow}</p>}
+        {eyebrow && <p className="font-ui text-ui-xs font-semibold text-ink-muted">{eyebrow}</p>}
         <Heading className={cx('truncate font-ui font-semibold text-ink-strong', level === 2 ? 'text-ui-lg' : 'text-ui-base')}>
           {title}
         </Heading>
@@ -48,8 +48,8 @@ interface SectionLabelProps {
 export function SectionLabel({ children, trailing, className }: SectionLabelProps) {
   return (
     <div className={cx('flex items-center gap-2 px-4 pb-1.5 pt-3', className)}>
-      <h3 className="font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">{children}</h3>
-      {trailing && <div className="ml-auto font-num text-ui-2xs text-ink-subtle">{trailing}</div>}
+      <h3 className="shrink-0 font-ui text-ui-sm font-semibold text-ink-strong">{children}</h3>
+      {trailing && <div className="ml-auto text-right font-num text-ui-xs text-ink-subtle">{trailing}</div>}
     </div>
   );
 }

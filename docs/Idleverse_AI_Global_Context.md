@@ -2,9 +2,9 @@
 
 ## Project Overview
 
-**Idleverse** is a browser-based idle strategy game inspired by Eve Online. Players run a **player-owned corporation (corp)** — hiring pilots, deploying ship fleets, and building an automated industrial empire across a procedurally generated 400-system galaxy.
+**Idleverse** is a browser-based idle strategy game inspired by Eve Online. Players run a **player-owned corporation (corporation)** — hiring pilots, deploying ship fleets, and building an automated industrial empire across a procedurally generated 400-system galaxy.
 
-The player is a **CEO director** with no personal location. All resource production flows through fleets: mining ships accumulate ore in fleet cargo holds, haul it to Corp HQ, and feed the manufacturing chain.
+The player is a **CEO director** with no personal location. All resource production flows through fleets: mining ships accumulate ore in fleet cargo holds, haul it to HQ, and feed the manufacturing chain.
 
 The design philosophy prioritizes:
 
@@ -158,19 +158,20 @@ For detailed specs see `Idleverse_SYSTEM_BLUEPRINTS.md`. For the upcoming pipeli
 ### Implemented Systems
 
 - Asteroid Mining (10 ore belts, 3 security tiers, pool depletion)
-- Ore Reprocessing (mineral yield, skill-scaled, auto-queue)
-- Manufacturing (components, craftable modules, T1/T2 ships, skill-gated, BPC system)
-- Skills (34+ corp-wide skills; pilots each have individual skill queues)
-- NPC Market (ISK income via sell orders, dynamic per-system pricing, auto-sell, trade routes)
+- Ore Reprocessing (mineral yield, auto-queue)
+- Manufacturing (components, craftable modules, Standard/Advanced ships, licence-gated, BPC system)
+- Licences (bought with marks, open ships, ores, recipes, orders, routes and posts)
+- Skill trees (one per path, filled with points from that path's work)
+- NPC Market (marks income via sell orders, dynamic per-system pricing, auto-sell, trade routes)
 - Galaxy & Navigation (400 procedurally generated systems, BFS/Dijkstra routing)
 - Fleet Management (ships, pilots, named fleets, doctrines, fleet commanders, wing commanders, fleet cargo and wing cargo holds)
 - Fleet Cargo & Auto-Haul (non-wing fleets use `fleet.cargoHold`; fleets with one or more hauling wings distribute cargo across available `wing.cargoHold`s and auto-dispatch ready hauling wings independently)
 - Fleet Combat (NPC pirate groups, patrol/raid orders, hull damage, loot, bounty)
 - Reward Inventory & Drop Framework (save-backed premium item inventory, shared reward resolver, combat chase drops, reward history)
-- Corp Identity (state.corp: name + foundedAt; OverviewPanel = corp command center with HQ card)
-- Factions (rep tracking, docking, Corp HQ registration)
+- Corporation Identity (state.corporation: name + foundedAt; OverviewPanel = corporation command center with HQ card)
+- Factions (rep tracking, docking, HQ registration)
 - Pilots (individual crew with skills, morale, training focus, skill queue)
-- Blueprint Research & T2 Manufacturing (research levels 0–10, BPC copies, T2 recipes)
+- Blueprint Research & Advanced Manufacturing (research levels 0–10, BPC copies, Advanced recipes)
 - Exploration & Anomaly Scanning (scan progress, 5 anomaly types, discovery feed)
 - Notifications & Inbox (save-backed event history, top-bar drawer, toast popups, deep links back to source panels)
 - First-Pass Tutorial Tour (save-scoped onboarding overlay, no replay after completion, hard-gated opening flow from Guidance through Trade/Market into starter-fleet travel, destination-system mining assignment, and Mining readout handoff)
@@ -198,7 +199,7 @@ Asteroid Belts
             → Manufacturing
               → Ships (Tier 4: Frigate, Hauler, Destroyer…)
                 → NPC Market
-                  → ISK (Currency)
+                  → Marks (Currency)
 ```
 
 Higher tier systems depend on lower-tier infrastructure. The full resource catalog lives in `Idleverse_RESOURCE_REGISTRY.md`.

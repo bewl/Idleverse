@@ -5,6 +5,7 @@ import type { SystemOperations } from '@/game/selectors/operations';
 import { needsConfirm, type SystemAction, type SystemActionGroup } from '@/game/selectors/systemActions';
 import { ActionButton, cx } from '@/ui/primitives';
 import { secColor, secLabel } from '@/ui/scene/galaxy/galaxyMap.model';
+import { UNCHARTED_SYSTEM_NAME } from '@/game/galaxy/charted';
 import { OPERATION_COLOR, OPERATION_GLYPH } from '@/ui/scene/galaxy/operationsView';
 import { OrderFacts } from '@/ui/scene/galaxy/orderPreview';
 import { payoffText, tripText } from '@/ui/scene/galaxy/orderFormat';
@@ -20,14 +21,47 @@ const GROUP_TITLE: Record<Exclude<SystemActionGroup, 'view'>, string> = {
 
 const ORDER_ICON: Record<LeadOrder['type'], { glyph: string; color: string }> = {
   mine: { glyph: OPERATION_GLYPH.mining, color: OPERATION_COLOR.mining },
+  mineAt: { glyph: OPERATION_GLYPH.mining, color: OPERATION_COLOR.mining },
   move: { glyph: '➜', color: '#7dd3fc' },
+  explore: { glyph: '◈', color: '#c4b5fd' },
   haul: { glyph: '⬇', color: OPERATION_COLOR.hq },
   dispatch: { glyph: '⬇', color: OPERATION_COLOR.hq },
   trade: { glyph: OPERATION_GLYPH.trade, color: OPERATION_COLOR.trade },
   patrol: { glyph: OPERATION_GLYPH.combat, color: OPERATION_COLOR.combat },
+  escort: { glyph: OPERATION_GLYPH.combat, color: OPERATION_COLOR.combat },
   endCombat: { glyph: '✕', color: OPERATION_COLOR.combat },
   cancelMove: { glyph: '✕', color: '#94a3b8' },
   toggleRoute: { glyph: '⏯', color: OPERATION_COLOR.trade },
+  advancePost: { glyph: OPERATION_GLYPH.outpost, color: OPERATION_COLOR.outpost },
+  sell: { glyph: '¤', color: OPERATION_COLOR.trade },
+  buy: { glyph: '¤', color: OPERATION_COLOR.trade },
+  autoSell: { glyph: '¤', color: OPERATION_COLOR.trade },
+  licence: { glyph: '✦', color: OPERATION_COLOR.outpost },
+  refine: { glyph: OPERATION_GLYPH.production, color: OPERATION_COLOR.production },
+  build: { glyph: OPERATION_GLYPH.production, color: OPERATION_COLOR.production },
+  research: { glyph: OPERATION_GLYPH.production, color: OPERATION_COLOR.production },
+  copyBlueprint: { glyph: OPERATION_GLYPH.production, color: OPERATION_COLOR.production },
+  deploy: { glyph: OPERATION_GLYPH.fleet, color: OPERATION_COLOR.hq },
+  joinFleet: { glyph: OPERATION_GLYPH.fleet, color: OPERATION_COLOR.hq },
+  formFleet: { glyph: OPERATION_GLYPH.fleet, color: OPERATION_COLOR.hq },
+  mergeFleet: { glyph: OPERATION_GLYPH.combat, color: OPERATION_COLOR.combat },
+  reinforce: { glyph: OPERATION_GLYPH.combat, color: OPERATION_COLOR.combat },
+  buyList: { glyph: '¤', color: OPERATION_COLOR.trade },
+  changeRoute: { glyph: OPERATION_GLYPH.trade, color: OPERATION_COLOR.trade },
+  acceptContract: { glyph: '✦', color: OPERATION_COLOR.trade },
+  deliverContract: { glyph: '✦', color: OPERATION_COLOR.trade },
+  hunt: { glyph: OPERATION_GLYPH.combat, color: OPERATION_COLOR.combat },
+  assault: { glyph: OPERATION_GLYPH.combat, color: OPERATION_COLOR.combat },
+  chart: { glyph: '◈', color: '#c4b5fd' },
+  expedition: { glyph: '◈', color: '#c4b5fd' },
+  loan: { glyph: '¤', color: OPERATION_COLOR.trade },
+  addPartner: { glyph: '¤', color: OPERATION_COLOR.trade },
+  partnerDeliver: { glyph: '¤', color: OPERATION_COLOR.trade },
+  supplyLine: { glyph: OPERATION_GLYPH.trade, color: OPERATION_COLOR.trade },
+  claim: { glyph: OPERATION_GLYPH.mining, color: OPERATION_COLOR.mining },
+  openCharter: { glyph: OPERATION_GLYPH.outpost, color: OPERATION_COLOR.outpost },
+  buyPoint: { glyph: OPERATION_GLYPH.outpost, color: OPERATION_COLOR.outpost },
+  openPaths: { glyph: '✦', color: OPERATION_COLOR.outpost },
 };
 
 function iconFor(action: SystemAction) {
@@ -68,14 +102,16 @@ function ActionRow({ action, onPick, onHover }: {
 
 /**
  * <summary>The menu that opens when a system on the map is right-clicked or long-pressed: work for fleets already there, fleets to send, running operations to change, and links to the inspector. Orders that send a fleet somewhere show a preview with the route, flight time and risk before Confirm; other orders are given at once.</summary>
+ * <param name="charted">Whether the player knows the system; an uncharted one shows no name or security.</param>
  * <param name="x">Where the menu was opened, in pixels from the map's left edge.</param>
  * <param name="y">Where the menu was opened, in pixels from the map's top edge.</param>
  * <param name="onPreview">Called with the action whose route should be drawn on the map, or null to clear it.</param>
  * <param name="onPick">Called when the player picks an action, or confirms one that needs confirming.</param>
  * <param name="onClose">Called when the menu should close: Escape, a click outside, or Back from the first screen.</param>
  */
-export function SystemActionMenu({ system, operations, actions, x, y, onPreview, onPick, onClose }: {
+export function SystemActionMenu({ system, charted, operations, actions, x, y, onPreview, onPick, onClose }: {
   system: StarSystem;
+  charted: boolean;
   operations: SystemOperations | null;
   actions: SystemAction[];
   x: number;
@@ -154,25 +190,27 @@ export function SystemActionMenu({ system, operations, actions, x, y, onPreview,
     <div
       ref={ref}
       role="menu"
-      aria-label={`Actions for ${system.name}`}
+      aria-label={`Actions for ${charted ? system.name : UNCHARTED_SYSTEM_NAME}`}
       onContextMenu={event => event.preventDefault()}
       className="absolute z-40 flex max-h-[70vh] w-[min(19rem,calc(100%-1.5rem))] flex-col overflow-hidden rounded-xl border border-surface-600/80 bg-surface-900/95 shadow-2xl shadow-black/50 backdrop-blur"
       style={{ left: place.left, top: place.top }}
     >
       <div className="flex items-center gap-2 border-b border-surface-600/60 px-3 py-2.5">
-        <span className="min-w-0 flex-1 truncate font-ui text-ui-base font-semibold text-ink-strong">{system.name}</span>
+        <span className="min-w-0 flex-1 truncate font-ui text-ui-base font-semibold text-ink-strong">{charted ? system.name : UNCHARTED_SYSTEM_NAME}</span>
         {operations?.kinds.map(kind => (
           <span key={kind} className="text-ui-sm" style={{ color: OPERATION_COLOR[kind] }} aria-hidden>{OPERATION_GLYPH[kind]}</span>
         ))}
-        <span className="shrink-0 rounded-full border px-2 py-0.5 font-ui text-ui-2xs font-semibold" style={{ color: secColor(system.security), borderColor: `${secColor(system.security)}55` }}>
-          {secLabel(system.security)}
-        </span>
+        {charted && (
+          <span className="shrink-0 rounded-full border px-2 py-0.5 font-ui text-ui-2xs font-semibold" style={{ color: secColor(system.security), borderColor: `${secColor(system.security)}55` }}>
+            {secLabel(system.security)}
+          </span>
+        )}
       </div>
 
       {chosen ? (
         <div className="flex flex-col gap-3 p-3">
           <div>
-            <p className="font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">Preview</p>
+            <p className="font-ui text-ui-xs font-semibold text-ink-muted">Preview</p>
             <h3 className="font-ui text-ui-base font-semibold text-ink-strong">{chosen.label}</h3>
           </div>
           <p className="font-ui text-ui-sm leading-relaxed text-ink-muted">{chosen.reason}</p>
@@ -181,10 +219,11 @@ export function SystemActionMenu({ system, operations, actions, x, y, onPreview,
             hops={chosen.hops}
             travelSeconds={chosen.travelSeconds}
             legSecurity={chosen.legSecurity}
+            more={chosen.moreFacts}
             payoff={chosen.payoff}
           />
           <div className="flex items-center gap-2">
-            <ActionButton tone="primary" className="flex-1" onClick={() => onPick(chosen)}>Confirm</ActionButton>
+            <ActionButton tone="solid" className="flex-1" onClick={() => onPick(chosen)}>Confirm</ActionButton>
             <ActionButton tone="ghost" onClick={() => { setChosenId(null); onPreview(null); }}>Back</ActionButton>
           </div>
         </div>
@@ -195,7 +234,7 @@ export function SystemActionMenu({ system, operations, actions, x, y, onPreview,
           )}
           {groups.map(({ group, items }) => (
             <div key={group} className="border-b border-surface-600/40 py-1">
-              <p className="px-3 pb-0.5 pt-1.5 font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">{GROUP_TITLE[group]}</p>
+              <p className="px-3 pb-0.5 pt-1.5 font-ui text-ui-xs font-semibold text-ink-muted">{GROUP_TITLE[group]}</p>
               {items.map(action => (
                 <ActionRow key={action.id} action={action} onPick={() => pick(action)} onHover={hovering => hover(action, hovering)} />
               ))}

@@ -1,11 +1,15 @@
 import type { GameState } from '@/types/game.types';
 import type { StarSystem, SystemSecurity } from '@/types/galaxy.types';
 import { RESOURCE_REGISTRY } from '@/game/resources/resourceRegistry';
+import { POST_TIERS, planPost } from '@/game/systems/factions/posts';
 import { issuePatrolOrderInState } from '@/game/systems/combat/combat.logic';
 import { selectFleetSummaries, type FleetSummary } from '@/game/selectors/fleets';
 import { canDispatchHaulers, canHaulFleetToHq } from '@/game/selectors/fleetActions';
 import { readyMiningWings, wingRateAt, type BeltDeposit } from '@/game/selectors/system';
-import { planTravel, usableDeposits, type LeadOrder, type LeadPayoffUnit } from '@/game/selectors/leads';
+import { planTravel, scanFacts, usableDeposits, type LeadFact, type LeadOrder, type LeadPayoffUnit } from '@/game/selectors/leads';
+import { systemById } from '@/game/galaxy/jumpGraph';
+import { isCharted } from '@/game/galaxy/charted';
+import { scanOdds } from '@/game/selectors/scans';
 
 /** <summary>Where an action sits in the system menu: work for fleets already here, fleets to send, running operations to change, or other views of the system.</summary> */
 export type SystemActionGroup = 'here' | 'send' | 'manage' | 'view';
@@ -26,6 +30,8 @@ export interface SystemAction {
   hops: number;
   travelSeconds: number;
   payoff: { amount: number; unit: LeadPayoffUnit } | null;
+  /** <summary>More facts for the preview, under the fleet and route.</summary> */
+  moreFacts?: LeadFact[];
   order: LeadOrder | null;
   view: SystemActionView | null;
 }
@@ -90,6 +96,14 @@ function hereActions(state: GameState, systems: StarSystem[], system: StarSystem
       }
     }
 
+    if (state.unlocks['system-exploration'] && !fleet.isScanning && !fleet.combatOrder && !fleet.joinFleetId) {
+      actions.push(fleetAction(summary, {
+        ...base(`explore|${summary.id}|${system.id}`, 'here', `Explore with ${summary.name}`, 'The fleet scans for signals and works the sites it finds: archives and ruins, ore pockets, and hideouts it can beat.'),
+        path: [system.id],
+        order: { type: 'explore', fleetId: summary.id, systemId: system.id },
+      }));
+    }
+
     if (!fleet.combatOrder && system.security !== 'highsec' && issuePatrolOrderInState(state, summary.id)) {
       actions.push(fleetAction(summary, {
         ...base(`patrol|${summary.id}`, 'here', `Patrol with ${summary.name}`, 'The fleet engages hostiles here as they appear and earns bounties.'),
@@ -102,7 +116,8 @@ function hereActions(state: GameState, systems: StarSystem[], system: StarSystem
 }
 
 function sendActions(state: GameState, systems: StarSystem[], system: StarSystem, summaries: FleetSummary[], onRoute: Set<string>): SystemAction[] {
-  const beltCount = usableDeposits(state, system).length;
+  const charted = isCharted(state.galaxy, system.id);
+  const beltCount = charted ? usableDeposits(state, system).length : 0;
   const actions: SystemAction[] = [];
   for (const summary of summaries) {
     const fleet = state.systems.fleet.fleets[summary.id];
@@ -112,7 +127,7 @@ function sendActions(state: GameState, systems: StarSystem[], system: StarSystem
     const working = summary.state !== 'idle';
     const reason = summary.kind === 'mining' && beltCount > 0
       ? `${system.name} has ${beltCount === 1 ? 'a belt' : `${beltCount} belts`} it can mine on arrival.`
-      : `${summary.name} flies here and waits for orders.`;
+      : charted ? `${summary.name} flies here and waits for orders.` : `${summary.name} flies here, charts the system and waits for orders.`;
     actions.push(fleetAction(summary, {
       ...base(`move|${summary.id}|${system.id}`, 'send', `Send ${summary.name} here`, working ? `${reason} It stops its current work to go.` : reason),
       path: trip.path,
@@ -122,13 +137,37 @@ function sendActions(state: GameState, systems: StarSystem[], system: StarSystem
       order: { type: 'move', fleetId: summary.id, destinationId: system.id },
     }));
   }
-  return actions.sort((a, b) => a.travelSeconds - b.travelSeconds).slice(0, SEND_FLEET_LIMIT);
+  const sorted = actions.sort((a, b) => a.travelSeconds - b.travelSeconds).slice(0, SEND_FLEET_LIMIT);
+  const explorer = state.unlocks['system-exploration'] ? sorted.find(action => action.fleetId && summaries.find(summary => summary.id === action.fleetId)?.state === 'idle') : undefined;
+  if (explorer?.fleetId && explorer.fleetName) {
+    const odds = scanOdds(state, state.systems.fleet.fleets[explorer.fleetId], system);
+    sorted.push({
+      ...explorer,
+      payoff: { amount: odds.worth, unit: 'find' },
+      moreFacts: scanFacts(state, odds),
+      id: `explore|${explorer.fleetId}|${system.id}`,
+      label: `Explore here with ${explorer.fleetName}`,
+      reason: `${explorer.fleetName} flies here, scans for signals and works the sites it finds.`,
+      order: { type: 'explore', fleetId: explorer.fleetId, systemId: system.id },
+    });
+  }
+  return sorted;
 }
 
 function manageActions(state: GameState, systems: StarSystem[], system: StarSystem, summaries: FleetSummary[]): SystemAction[] {
   const actions: SystemAction[] = [];
   const names = new Map(systems.map(candidate => [candidate.id, candidate.name]));
   const hqSystemId = state.systems.factions.homeStationSystemId;
+
+  const post = planPost(state, system.id);
+  if (post.action && post.tier && post.blockers.length === 0) {
+    const name = POST_TIERS[post.tier].name;
+    const label = post.action === 'anchor' ? `Anchor a ${name} here` : post.action === 'upgrade' ? `Upgrade the post to a ${name}` : 'Repair the post';
+    actions.push({
+      ...base(`post|${system.id}`, 'manage', label, post.action === 'repair' ? 'Raiders damaged it. Repairing brings its effects back.' : 'Uses the materials at HQ. The details are in the system inspector.'),
+      order: { type: 'advancePost', systemId: system.id },
+    });
+  }
 
   for (const route of state.systems.fleet.tradeRoutes ?? []) {
     if (route.fromSystemId !== system.id && route.toSystemId !== system.id) continue;
@@ -177,8 +216,8 @@ function manageActions(state: GameState, systems: StarSystem[], system: StarSyst
 
 function viewActions(system: StarSystem, visited: boolean): SystemAction[] {
   return [
-    { ...base('view|intel', 'view', 'Inspect', `Details for ${system.name}.`), view: 'intel' },
-    { ...base('view|trade', 'view', 'Trade from here', visited ? 'Runs that start here.' : 'Needs a visit to see prices.'), view: 'trade' },
+    { ...base('view|intel', 'view', 'Inspect', visited ? `Details for ${system.name}.` : 'Nothing is known about it yet.'), view: 'intel' },
+    { ...base('view|trade', 'view', 'Buy and trade here', visited ? 'Goods for sale, your goods there and trade runs.' : 'Needs a visit to see prices.'), view: 'trade' },
     { ...base('view|route', 'view', 'Plan a route here', 'Open the route planner with this system as the destination.'), view: 'route' },
   ];
 }
@@ -190,7 +229,7 @@ function viewActions(system: StarSystem, visited: boolean): SystemAction[] {
  * <returns>Actions in menu order, or none when the system does not exist.</returns>
  */
 export function selectSystemActions(state: GameState, systems: StarSystem[], systemId: string): SystemAction[] {
-  const system = systems.find(candidate => candidate.id === systemId);
+  const system = systemById(systems, systemId);
   if (!system) return [];
   const summaries = selectFleetSummaries(state);
   const onRoute = new Set((state.systems.fleet.tradeRoutes ?? []).filter(route => route.enabled).map(route => route.fleetId));
@@ -198,6 +237,6 @@ export function selectSystemActions(state: GameState, systems: StarSystem[], sys
     ...hereActions(state, systems, system, summaries, onRoute),
     ...sendActions(state, systems, system, summaries, onRoute),
     ...manageActions(state, systems, system, summaries),
-    ...viewActions(system, !!state.galaxy.visitedSystems[system.id]),
+    ...viewActions(system, isCharted(state.galaxy, system.id)),
   ];
 }

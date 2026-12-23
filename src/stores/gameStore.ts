@@ -1,44 +1,49 @@
+import { noteEvents, noteIsk, saleSource, withHistory } from '@/game/history/ledger';
 import { create } from 'zustand';
 import { useUiStore } from '@/stores/uiStore';
-import type { GameState, NotificationEntry, OfflineSummary, ManufacturingJob, SkillQueueEntry, ReprocessingJob, FleetActivity, PilotTrainingFocus, TradeRouteMode, WingType } from '@/types/game.types';
+import type { GameState, NotificationEntry, OfflineSummary, ManufacturingJob, ReprocessingJob, FleetActivity, PilotTrainingFocus, TradeRouteMode, WingType } from '@/types/game.types';
 import type { FactionId, RouteSecurityFilter } from '@/types/faction.types';
 import type { GalaxyState } from '@/types/galaxy.types';
 import { createInitialState } from './initialState';
 import { runTick } from '@/game/core/tickRunner';
 import { MANUFACTURING_RECIPES, BLUEPRINT_DEFINITIONS } from '@/game/systems/manufacturing/manufacturing.config';
-import { getResearchTimeForLevel, getCopyTime, getMaxResearchSlots } from '@/game/systems/manufacturing/manufacturing.logic';
+import { copyRunsLeft, getResearchTimeForLevel, copyWork, getMaxResearchSlots } from '@/game/systems/manufacturing/manufacturing.logic';
+import { buildsTech, markBought, maxCopyRuns } from '@/game/tree/industrialistRules';
+import { treeValue } from '@/game/tree/effects';
 import { ORE_BELTS, MINING_UPGRADES } from '@/game/systems/mining/mining.config';
-import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
-import {
-  enqueueSkill,
-  moveSkillQueueEntry,
-  planSkillTraining,
-  prerequisitesMetBy,
-  projectedSkillLevels,
-  removeSkillQueueEntry,
-  buildModifiersFromSkills,
-  buildUnlocksFromSkills,
-} from '@/game/systems/skills/skills.logic';
-import { upgradeCost } from '@/game/balance/constants';
-import { saveGame, loadGame, deleteSave } from '@/game/persistence/saveLoad';
+import { CORP_BASE_MODIFIERS } from '@/game/licences/corpBase';
+import { buyLicence, holds, licenceUnlocks, meets } from '@/game/licences/licences.logic';
+import type { LicenceId } from '@/types/licence.types';
+import { OLDEST_LOADABLE_SAVE_VERSION, upgradeCost } from '@/game/balance/constants';
+import { saveGame, loadGame, deleteSave, backUpSave } from '@/game/persistence/saveLoad';
 import { processOfflineProgress } from '@/game/offline/offlineCalc';
-import { playManufacturingComplete, playSkillAdvance } from '@/game/audio/soundEvents';
+import { playManufacturingComplete } from '@/game/audio/soundEvents';
 import { getTriggeredRecruitmentDirectives } from '@/game/progression/recruitmentAdvisor';
-import {
-  completeTutorialStep as completeTutorialStepState,
-  evaluateTutorialState,
-  restartTutorialState,
-  skipTutorialState,
-  tutorialStatesEqual,
-} from '@/game/progression/tutorialSequence';
-import { appendNotificationEntries, buildTickNotifications } from '@/game/notifications/notification.logic';
+import { appendNotificationEntries, buildTickNotifications, npcCorpNewsEntries } from '@/game/notifications/notification.logic';
 import {
   availableStock,
   recordMarketTrade,
   calculateSellValue,
-  getRemotePurchaseQuote,
+  getLocalPrice,
+  getPurchaseQuote,
 } from '@/game/systems/market/market.logic';
-import type { TradeRoute } from '@/types/game.types';
+import { hireCourier, sellGoodsAt, sendFleetForGoods } from '@/game/systems/market/freight.logic';
+import { depositGoods } from '@/game/systems/market/stationGoods';
+import type { RouteLeg, TradeRoute, TradeRouteChange } from '@/types/game.types';
+import type { CharterPlan, DesignTrait } from '@/types/paths.types';
+import { buyPoint, nameCapital, openCharter, setPlan } from '@/game/paths/charters';
+import { closedToTrade } from '@/game/paths/charter.rules';
+import { sellableUnits } from '@/game/paths/bound';
+import { claimPocket } from '@/game/paths/pairs';
+import { routeSlotsLeft, startSupplyLine } from '@/game/paths/supplyLines';
+import { assaultStronghold } from '@/game/paths/strongholds';
+import { dropChain } from '@/game/paths/chains';
+import { sendToChart, settleChart } from '@/game/paths/charts';
+import { callBack, startExpedition } from '@/game/paths/expeditions';
+import { withTreeModifiers } from '@/game/tree/effects';
+import { clearTree, startTreeAt, takeBackSkill, takeSkill, withCurrentShape, withPastXp } from '@/game/tree/build';
+import { addPartner, deliverToPartner, dropPartner, withRouteLegs } from '@/game/paths/partners';
+import { countDesignSales, createDesign, removeDesign, syncDesigns } from '@/game/paths/designs';
 import { BATCH_SIZE_BASE } from '@/game/systems/reprocessing/reprocessing.config';
 import { getSystemById, getSystemBeltIds, generateGalaxy, systemDistance } from '@/game/galaxy/galaxy.gen';
 import { calcWarpDuration } from '@/game/galaxy/travel.logic';
@@ -60,6 +65,7 @@ import {
 } from '@/game/systems/fleet/fleet.logic';
 import {
   issuePatrolOrderInState,
+  huntLeaderInState,
   issueCombatRaidOrderInState,
   cancelCombatOrderInState,
 } from '@/game/systems/combat/combat.logic';
@@ -71,6 +77,7 @@ import {
 } from '@/game/systems/fleet/fleet.orders';
 import { adjustRep, dockAtStation, undockFromStation, getStationInSystem } from '@/game/systems/factions/faction.logic';
 import { getOutpostDisplayName, getOutpostId } from '@/game/systems/factions/faction.logic';
+import { advancePost, tradingPostSystems } from '@/game/systems/factions/posts';
 import {
   enqueuePilotSkill,
   dequeuePilotSkill,
@@ -78,12 +85,35 @@ import {
 import { generatePilot, generateRecruitmentOffers } from '@/game/systems/fleet/fleet.gen';
 import { COMMANDER_SKILL_DEFINITIONS } from '@/game/systems/fleet/commander.config';
 import { assignWingToMiningBelt, dispatchHaulerWing, getFleetStoredCargo, getHaulingWings, getOperationalFleetShipIds, hasDispatchedHaulingWing } from '@/game/systems/fleet/wings.logic';
+import { contactFromDataSite, contactFromTrade, type NpcCorpNews } from '@/game/systems/corporations/npcCorpLife';
+import { jumpWormhole, workSite } from '@/game/systems/fleet/sites.logic';
+import { sendFleetToMine } from '@/game/systems/fleet/arrival.logic';
+import { createUnfoundedState, foundCorporation, type FoundingChoice } from '@/game/focus/founding';
+import type { FocusId } from '@/game/focus/focus.config';
+import { withFocusToggled } from '@/game/paths/focuses';
+import { repayLoan, takeLoan } from '@/game/paths/credit';
+import { acceptContract, deliverContract, dropContract, sendOnContract } from '@/game/paths/contracts';
+import { withRoamAnchor } from '@/game/systems/fleet/roaming.logic';
+import { systemById } from '@/game/galaxy/jumpGraph';
 
 /** <summary>Drops the price-pressure record that saves kept before markets tracked stock.</summary> */
 function withoutLegacyPressure(galaxy: GalaxyState & { systemPressure?: unknown }): GalaxyState {
   const rest = { ...galaxy };
   delete rest.systemPressure;
   return rest;
+}
+
+/** <summary>The state after contact with NPC corporations, with an Activity entry for each one it identified.</summary> */
+function withCorpNews({ state, news }: { state: GameState; news: NpcCorpNews[] }): GameState {
+  if (news.length === 0) return state;
+  return { ...state, notifications: { entries: appendNotificationEntries(state.notifications.entries, npcCorpNewsEntries(state, news)) } };
+}
+
+/** <summary>Sets or clears the fleet a fleet is waiting to join as its security wing; a fleet given any other order stops waiting to join and stops charting.</summary> */
+function withJoinTarget(state: GameState, fleetId: string, targetFleetId: string | null): GameState {
+  const fleet = state.systems.fleet.fleets[fleetId];
+  if (!fleet || ((fleet.joinFleetId ?? null) === targetFleetId && !fleet.chartingKey)) return state;
+  return { ...state, systems: { ...state.systems, fleet: { ...state.systems.fleet, fleets: { ...state.systems.fleet.fleets, [fleetId]: { ...fleet, joinFleetId: targetFleetId, chartingKey: undefined, ...(targetFleetId ? { isScanning: false, surveyAnchorId: undefined } : {}) } } } } };
 }
 
 // ─── Store interface ───────────────────────────────────────────────────────
@@ -100,14 +130,8 @@ interface GameStore {
   purchaseMiningUpgrade: (upgradeId: string) => void;
   haulOreHold: () => void;
 
-  // Skills
-  addSkillToQueue: (skillId: string, targetLevel: 1 | 2 | 3 | 4 | 5) => boolean;
-  removeSkillFromQueue: (index: number) => void;
-  /** Queues a skill to a level together with any prerequisites it is missing, prerequisites first. */
-  queueSkillPlan: (skillId: string, targetLevel: 1 | 2 | 3 | 4 | 5) => boolean;
-  /** Moves a skill queue entry; refused when it would put a skill ahead of its prerequisites. */
-  moveSkillInQueue: (from: number, to: number) => boolean;
-  clearSkillQueue: () => void;
+  /** <summary>Buys the next step of a licence.</summary> */
+  buyLicence: (id: LicenceId) => boolean;
 
   // Manufacturing
   queueManufacturing: (recipeId: string, quantity: number) => boolean;
@@ -128,8 +152,15 @@ interface GameStore {
   setAutoThreshold: (oreId: string, amount: number) => void;
 
   // Market
-  sellResource: (resourceId: string, amount: number) => boolean;
-  buyResourceFromSystem: (resourceId: string, systemId: string, amount: number, securityFilter?: RouteSecurityFilter) => boolean;
+  sellResource: (resourceId: string, amount: number, systemId?: string) => boolean;
+  /** <summary>Buys goods at a visited system's market. They wait at that station; bought at HQ, they go straight into the hangar.</summary> */
+  buyResourceFromSystem: (resourceId: string, systemId: string, amount: number) => boolean;
+  /** <summary>Sells goods waiting at a station to the market there.</summary> */
+  sellStationGoods: (systemId: string, resourceId: string, units: number) => boolean;
+  /** <summary>Pays a courier to take goods waiting at a station to HQ or another visited station.</summary> */
+  hireCourier: (fromSystemId: string, toSystemId: string, resourceIds: string[]) => boolean;
+  /** <summary>Sends a fleet to collect goods waiting at a station and bring them to HQ or another visited station.</summary> */
+  sendFleetForGoods: (fleetId: string, fromSystemId: string, toSystemId: string, resourceIds: string[]) => boolean;
   sellAll: (resourceId: string) => boolean;
   toggleAutoSell: (resourceId: string) => void;
   setAutoSellThreshold: (resourceId: string, amount: number) => void;
@@ -138,6 +169,70 @@ interface GameStore {
   renamePilot: (name: string) => void;
   /** Rename the corp. Preferred over the legacy renamePilot. */
   renameCorpName: (name: string) => void;
+  /** <summary>Starts a new game for the corporation the player described. Replaces the current game.</summary> */
+  foundCorporation: (choice: FoundingChoice) => void;
+  /** <summary>Turns a focus on or off, which steers Next moves and which licences cost less. With room for one focus, it replaces the current one.</summary> */
+  toggleCorpFocus: (focus: FocusId) => boolean;
+  /** <summary>Notes that HQ is being looked at now, for its "Since last visit" period.</summary> */
+  markHqSeen: () => void;
+  /** <summary>Borrows marks on one of the terms on offer.</summary> */
+  takeLoan: (amount: number, hours: number) => boolean;
+  /** <summary>Pays a loan back before its date.</summary> */
+  repayLoan: (loanId: string) => boolean;
+  /** <summary>Takes a contract off the board, with the fleet that guards or delivers when it needs one.</summary> */
+  acceptContract: (offerId: string, fleetId: string | null) => boolean;
+  /** <summary>Puts another fleet on a taken contract.</summary> */
+  sendOnContract: (contractId: string, fleetId: string) => boolean;
+  /** <summary>Hands over what is in stock for an order.</summary> */
+  deliverContract: (contractId: string) => boolean;
+  /** <summary>Gives up a taken contract.</summary> */
+  dropContract: (contractId: string) => boolean;
+  /** <summary>Sends a fleet after a named leader.</summary> */
+  huntLeader: (fleetId: string, leaderId: string) => boolean;
+  /** <summary>Sends a fleet to assault a stronghold.</summary> */
+  assaultStronghold: (fleetId: string, holdId: string) => boolean;
+  /** <summary>Stops following a site chain.</summary> */
+  dropChain: (chainId: string) => boolean;
+  /** <summary>Sends a fleet to chart every system of a constellation.</summary> */
+  chartConstellation: (fleetId: string, chartKey: string) => boolean;
+  /** <summary>Sells or keeps a finished star chart.</summary> */
+  settleChart: (chartKey: string, fate: 'sold' | 'kept') => boolean;
+  /** <summary>Sends a fleet through a wormhole.</summary> */
+  startExpedition: (fleetId: string, doorId: string, depth: number, supplies: number) => boolean;
+  /** <summary>Turns an expedition around.</summary> */
+  turnBack: (expeditionId: string) => boolean;
+  /** <summary>Picks where a skill tree build starts and takes back every point spent in it.</summary> */
+  startSkillTree: (path: FocusId, start: number) => boolean;
+  /** <summary>Spends points on a skill and on everything along the cheapest way to it.</summary> */
+  takeSkill: (path: FocusId, node: number) => boolean;
+  /** <summary>Takes back a skill and all that hang on it.</summary> */
+  takeBackSkill: (path: FocusId, node: number) => boolean;
+  /** <summary>Takes back every point in a skill tree.</summary> */
+  clearSkillTree: (path: FocusId) => boolean;
+  /** <summary>Makes an identified corporation a trading partner.</summary> */
+  addPartner: (corpId: string) => boolean;
+  /** <summary>Ends a partnership.</summary> */
+  dropPartner: (corpId: string) => boolean;
+  /** <summary>Hands a partner today's goods from HQ stock.</summary> */
+  deliverToPartner: (corpId: string) => boolean;
+  /** <summary>Saves a new ship design.</summary> */
+  createDesign: (name: string, hullId: string, traits: readonly DesignTrait[]) => boolean;
+  /** <summary>Removes a ship design that is not in use.</summary> */
+  removeDesign: (designId: string) => boolean;
+  /** <summary>Sets the runs a trade route flies in turn; fewer than two makes it an ordinary route again.</summary> */
+  setRouteLegs: (routeId: string, legs: readonly RouteLeg[]) => boolean;
+  /** <summary>Starts a supply line that buys inputs, builds a recipe and sells the goods.</summary> */
+  startSupplyLine: (fleetId: string, recipeId: string) => boolean;
+  /** <summary>Claims a scanned ore pocket, which turns the system's best belt rich.</summary> */
+  claimPocket: (systemId: string) => boolean;
+  /** <summary>Opens a charter over a region with a working Outpost.</summary> */
+  openCharter: (regionIndex: number) => boolean;
+  /** <summary>Buys a charter its next point.</summary> */
+  buyCharterPoint: (regionIndex: number) => boolean;
+  /** <summary>Sets how a charter's points are spent.</summary> */
+  setCharterPlan: (regionIndex: number, plan: CharterPlan) => boolean;
+  /** <summary>Makes a chartered region the Capital.</summary> */
+  nameCapital: (regionIndex: number) => boolean;
   setAudioEnabled: (enabled: boolean) => void;
   setMasterVolume: (volume: number) => void;
 
@@ -157,7 +252,7 @@ interface GameStore {
   renamePilotCharacter: (pilotId: string, name: string) => void;
   issueFleetOrder: (shipId: string, destinationId: string, securityFilter?: RouteSecurityFilter, pauseOnArrival?: boolean) => boolean;
   cancelFleetOrder: (shipId: string) => boolean;
-  createPlayerFleet: (name: string, shipIds: string[]) => string | null;
+  createPlayerFleet: (name: string, shipIds: string[], firstWing?: { name: string; type: WingType }) => string | null;
   disbandPlayerFleet: (fleetId: string) => boolean;
   addShipToFleet: (fleetId: string, shipId: string) => boolean;
   removeShipFromFleet: (fleetId: string, shipId: string) => boolean;
@@ -169,7 +264,9 @@ interface GameStore {
   dispatchHaulingWingToHQ: (fleetId: string, wingId?: string) => boolean;
   setShipRole: (shipId: string, role: import('@/types/game.types').ShipRole) => boolean;
   setFleetDoctrine: (fleetId: string, doctrine: import('@/types/game.types').FleetDoctrine) => boolean;
-  issuePatrolOrder: (fleetId: string) => boolean;
+  issuePatrolOrder: (fleetId: string, systemId?: string) => boolean;
+  /** <summary>Sends a fleet to join another as its security wing: it flies to where the other fleet loads its trade route, or to where it is now, and the two merge once both are stopped there.</summary> */
+  sendFleetToJoin: (fleetId: string, targetFleetId: string) => boolean;
   issueCombatRaidOrder: (fleetId: string, npcGroupId: string) => boolean;
   cancelCombatOrder: (fleetId: string) => boolean;
   createFleetWing: (fleetId: string, type: WingType, name: string) => boolean;
@@ -189,18 +286,25 @@ interface GameStore {
     resourceId: string;
     amountPerRun: number;
     mode?: TradeRouteMode;
+    pickFromPost?: boolean;
+    dropAtPost?: boolean;
   }) => boolean;
   deleteTradeRoute: (routeId: string) => void;
   toggleTradeRoute:  (routeId: string) => void;
+  /** <summary>Changes what a trade route carries and where it buys and sells, from the next time its fleet is empty.</summary> */
+  changeTradeRoute: (routeId: string, change: TradeRouteChange) => boolean;
+  setTradeRouteAutoPause: (routeId: string, autoPause: boolean) => void;
+  setTradeRouteHop: (routeId: string, end: 'pickFromPost' | 'dropAtPost', on: boolean) => void;
 
   // Factions
   adjustReputation: (factionId: FactionId, delta: number) => void;
   dockAtStation: (stationId: string) => boolean;
   undockFromStation: () => void;
   registerWithStation: (stationId: string) => boolean;
-  /** Register a station as Corp HQ. Stores both the station ID and its system ID for fast lookup. */
+  /** Register a station as HQ. Stores both the station ID and its system ID for fast lookup. */
   setHomeStation: (stationId: string, systemId: string) => void;
   deployPOS: (systemId: string) => boolean;
+  advancePost: (systemId: string) => boolean;
 
   // Galaxy / Travel
   /** Begin a warp jump to another system. Returns false if already in warp or same system. */
@@ -215,10 +319,16 @@ interface GameStore {
   // Exploration
   /** Toggle a fleet's scanning mode. Scanning fleets reveal anomalies each tick. */
   setFleetScanning: (fleetId: string, scanning: boolean) => boolean;
-  /** Loot a revealed data or relic anomaly with the given fleet. Requires Hacking or Archaeology unlock. */
+  /** <summary>Works a revealed data, relic or hideout with a fleet in its system. Archives and ruins need their licences, and hideouts a fleet that beats the guardians.</summary> */
   lootSite: (fleetId: string, anomalyId: string) => boolean;
-  /** Activate a revealed ore-pocket anomaly to receive an immediate bonus ore yield. */
+  /** <summary>Mines out a revealed ore pocket with a fleet in its system; the ore goes to the corp.</summary> */
   activateOrePocket: (fleetId: string, anomalyId: string) => boolean;
+  /** <summary>Takes a free fleet through a revealed wormhole in its system, charting the far side.</summary> */
+  jumpWormhole: (fleetId: string, anomalyId: string) => boolean;
+  /** <summary>Sends a fleet to a system to scan it and work its sites; a fleet already there starts at once.</summary> */
+  exploreSystem: (fleetId: string, systemId: string) => boolean;
+  /** <summary>Sends a fleet to mine a belt in another system; its wing starts on the belt when the fleet arrives, or at once when it is already there.</summary> */
+  sendFleetToMine: (fleetId: string, wingId: string, beltId: string, systemId: string) => boolean;
 
   // Fleet Commander
   /** Designate a pilot (who must be in the fleet) as Fleet Commander. Pass null to remove. */
@@ -234,10 +344,6 @@ interface GameStore {
   reconcileElapsedTime: (showSummary?: boolean) => void;
   dismissOfflineSummary: () => void;
   clearSave: () => void;
-  completeTutorialStep: (stepId?: import('@/types/game.types').TutorialStepId) => void;
-  skipTutorial: () => void;
-  restartTutorial: () => void;
-  evaluateTutorialProgress: () => void;
   markNotificationRead: (notificationId: string) => void;
   markAllNotificationsRead: () => void;
   archiveNotification: (notificationId: string) => void;
@@ -249,8 +355,14 @@ interface GameStore {
 
 const RETURN_SUMMARY_MIN_SECONDS = 300;
 
+function applyTo(set: (next: { state: GameState }) => void, get: () => { state: GameState }, change: (state: GameState) => GameState | null): boolean {
+  const next = change(get().state);
+  if (next) set({ state: next });
+  return next !== null;
+}
+
 export const useGameStore = create<GameStore>((set, get) => ({
-  state: createInitialState(),
+  state: createUnfoundedState(),
   offlineSummary: null,
 
   // ── Core loop ────────────────────────────────────────────────────────────
@@ -258,7 +370,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   tick: (deltaSeconds) => {
     const previousState = get().state;
     let tickResult = runTick(previousState, deltaSeconds);
-    let { newState, completedManufacturing, skillsAdvanced } = tickResult;
+    let { newState, completedManufacturing } = tickResult;
 
     const directives = getTriggeredRecruitmentDirectives(previousState, newState);
     if (directives.length > 0) {
@@ -304,12 +416,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       };
     }
 
-    const evaluatedTutorial = evaluateTutorialState(newState);
-    const nextState = tutorialStatesEqual(newState.tutorial, evaluatedTutorial)
-      ? newState
-      : { ...newState, tutorial: evaluatedTutorial };
-
-    set({ state: nextState });
+    set({ state: newState });
 
     if (notificationBatch.toastIds.length > 0) {
       useUiStore.getState().queueNotificationToasts(notificationBatch.toastIds);
@@ -318,9 +425,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const completedManufacturingCount = Object.values(completedManufacturing).reduce((sum, qty) => sum + qty, 0);
     if (completedManufacturingCount > 0) {
       playManufacturingComplete(completedManufacturingCount);
-    }
-    if (skillsAdvanced.length > 0) {
-      playSkillAdvance(skillsAdvanced.length);
     }
   },
 
@@ -331,11 +435,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const def = ORE_BELTS[beltId];
     if (!def) return;
 
-    // Check skill requirement
-    if (def.requiredSkill) {
-      const lvl = state.systems.skills.levels[def.requiredSkill.skillId] ?? 0;
-      if (lvl < def.requiredSkill.minLevel) return;
-    }
+    if (!meets(state, def.requiredLicence)) return;
 
     const current = state.systems.mining.targets[beltId] ?? false;
     set({
@@ -359,11 +459,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const currentLevel = state.systems.mining.upgrades[upgradeId] ?? 0;
     if (currentLevel >= def.maxLevel) return;
-
-    if (def.prerequisiteSkill) {
-      const lvl = state.systems.skills.levels[def.prerequisiteSkill.skillId] ?? 0;
-      if (lvl < def.prerequisiteSkill.minLevel) return;
-    }
 
     const newResources = { ...state.resources };
     for (const [resourceId, baseAmount] of Object.entries(def.baseCost)) {
@@ -415,87 +510,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  // ── Skills ───────────────────────────────────────────────────────────────
-
-  addSkillToQueue: (skillId, targetLevel) => {
-    const { state } = get();
-    const def = SKILL_DEFINITIONS[skillId];
-    if (!def) return false;
-
-    if (!prerequisitesMetBy(projectedSkillLevels(state.systems.skills), skillId)) return false;
-
-    const currentLevel = state.systems.skills.levels[skillId] ?? 0;
-    if (targetLevel <= currentLevel) return false;
-
-    const newSkillsState = enqueueSkill(state, skillId, targetLevel);
-    if (!newSkillsState) return false;
-
-    // If nothing is actively training, start this skill immediately
-    const shouldActivate = !newSkillsState.activeSkillId;
-    const updatedState = {
-      ...state,
-      systems: {
-        ...state.systems,
-        skills: shouldActivate
-          ? { ...newSkillsState, activeSkillId: skillId, activeProgress: 0 }
-          : newSkillsState,
-      },
-    };
-    set({
-      state: {
-        ...updatedState,
-        tutorial: evaluateTutorialState(updatedState),
-      },
-    });
-    return true;
-  },
-
-  removeSkillFromQueue: (index) => {
-    const { state } = get();
-    const newSkillsState = removeSkillQueueEntry(state.systems.skills, index);
-    if (newSkillsState === state.systems.skills) return;
-    set({
-      state: { ...state, systems: { ...state.systems, skills: newSkillsState } },
-    });
-  },
-
-  queueSkillPlan: (skillId, targetLevel) => {
-    const { state } = get();
-    const skills = state.systems.skills;
-    const plan = planSkillTraining(skills, skillId, targetLevel);
-    if (plan.length === 0 || skills.queue.length + plan.length > 50) return false;
-    const queue = [...skills.queue, ...plan];
-    const nextSkills = skills.activeSkillId ? { ...skills, queue } : { ...skills, queue, activeSkillId: queue[0].skillId, activeProgress: 0 };
-    const updatedState = { ...state, systems: { ...state.systems, skills: nextSkills } };
-    set({ state: { ...updatedState, tutorial: evaluateTutorialState(updatedState) } });
-    return true;
-  },
-
-  moveSkillInQueue: (from, to) => {
-    const { state } = get();
-    const newSkillsState = moveSkillQueueEntry(state.systems.skills, from, to);
-    if (newSkillsState === state.systems.skills) return false;
-    set({ state: { ...state, systems: { ...state.systems, skills: newSkillsState } } });
-    return true;
-  },
-
-  clearSkillQueue: () => {
-    const { state } = get();
-    set({
-      state: {
-        ...state,
-        systems: {
-          ...state.systems,
-          skills: {
-            ...state.systems.skills,
-            queue: [],
-            activeSkillId: null,
-            activeProgress: 0,
-          },
-        },
-      },
-    });
-  },
+  buyLicence: (id) => applyTo(set, get, state => buyLicence(state, id)),
 
   // ── Manufacturing ────────────────────────────────────────────────────────
 
@@ -505,12 +520,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!state.systems.factions.homeStationId || !state.systems.factions.homeStationSystemId) return false;
 
     const recipe = MANUFACTURING_RECIPES[recipeId];
-    if (!recipe) return false;
+    if (!recipe || recipe.isTech2) return false;
 
-    if (recipe.requiredSkill) {
-      const lvl = state.systems.skills.levels[recipe.requiredSkill.skillId] ?? 0;
-      if (lvl < recipe.requiredSkill.minLevel) return false;
-    }
+    if (!meets(state, recipe.requiredLicence)) return false;
 
     const newResources = { ...state.resources };
     for (const [resourceId, amount] of Object.entries(recipe.inputs)) {
@@ -545,7 +557,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const newResources = { ...state.resources };
     if (recipe) {
       for (const [resourceId, amount] of Object.entries(recipe.inputs)) {
-        newResources[resourceId] = (newResources[resourceId] ?? 0) + Math.floor(amount * job.quantity * 0.5);
+        newResources[resourceId] = (newResources[resourceId] ?? 0) + Math.floor(amount * job.quantity * (0.5 + treeValue(state, 'refund')));
       }
     }
 
@@ -592,14 +604,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     // Validate the BPC
     const bpc = state.systems.manufacturing.blueprints.find(b => b.id === blueprintId);
-    if (!bpc || bpc.type !== 'copy' || bpc.tier !== 2 || bpc.itemId !== recipeId) return false;
-    if (bpc.isLocked) return false;
-    if (bpc.copiesRemaining !== null && bpc.copiesRemaining < 1) return false;
+    if (!bpc || !buildsTech(state, bpc, recipeId)) return false;
+    if (quantity < 1 || quantity > copyRunsLeft(state, bpc)) return false;
 
-    if (recipe.requiredSkill) {
-      const lvl = state.systems.skills.levels[recipe.requiredSkill.skillId] ?? 0;
-      if (lvl < recipe.requiredSkill.minLevel) return false;
-    }
+    if (!meets(state, recipe.requiredLicence)) return false;
 
     const newResources = { ...state.resources };
     for (const [resourceId, amount] of Object.entries(recipe.inputs)) {
@@ -634,9 +642,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!bp || bp.type !== 'original' || bp.isLocked) return false;
     if (bp.researchLevel >= 10) return false;
 
-    // Science L1 required
-    const scienceLevel = state.systems.skills.levels['science'] ?? 0;
-    if (scienceLevel < 1) return false;
+    if (!holds(state, 'blueprint-lab')) return false;
 
     // Check slot availability
     const usedSlots = mfg.researchJobs.length + mfg.copyJobs.length;
@@ -699,18 +705,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const bp = mfg.blueprints.find(b => b.id === blueprintId);
     if (!bp || !bp || bp.type !== 'original' || bp.isLocked) return false;
-    if (runs < 1 || runs > 10) return false;
+    if (runs < 1 || runs > maxCopyRuns(state)) return false;
 
-    // Science L1 required
-    const scienceLevel = state.systems.skills.levels['science'] ?? 0;
-    if (scienceLevel < 1) return false;
+    if (!holds(state, 'blueprint-lab')) return false;
 
     // Check slot availability
     const usedSlots = mfg.researchJobs.length + mfg.copyJobs.length;
     const maxSlots  = getMaxResearchSlots(state);
     if (usedSlots >= maxSlots) return false;
 
-    const totalTime = getCopyTime(runs);
+    const totalTime = copyWork(state, runs);
     const jobId = `copy-${blueprintId}-${Date.now()}`;
 
     set({
@@ -848,14 +852,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   // ── Market ───────────────────────────────────────────────────────────────
 
-  sellResource: (resourceId, amount) => {
+  sellResource: (resourceId, amount, systemId) => {
     const { state } = get();
     if (!state.unlocks['system-market']) return false;
     const have = state.resources[resourceId] ?? 0;
-    const sell = Math.min(Math.floor(amount), have);
+    const sell = Math.min(Math.floor(amount), Math.floor(sellableUnits(state, resourceId)));
     if (sell <= 0) return false;
+    if (systemId && systemId !== state.galaxy.currentSystemId && !tradingPostSystems(state).includes(systemId)) return false;
 
-    const currentSystemId = state.galaxy.currentSystemId;
+    const currentSystemId = systemId ?? state.galaxy.currentSystemId;
     const isk = calculateSellValue(state, resourceId, sell, currentSystemId);
     if (isk === 0) return false;
 
@@ -867,7 +872,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     const updatedState = {
-      ...state,
+      ...noteIsk(state, saleSource(resourceId), isk, { resourceId, systemId: currentSystemId }),
       resources: {
         ...state.resources,
         [resourceId]: have - sell,
@@ -882,16 +887,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : state.galaxy,
     };
 
-    set({
-      state: {
-        ...updatedState,
-        tutorial: evaluateTutorialState(updatedState),
-      },
-    });
+    set({ state: withCorpNews(contactFromTrade(countDesignSales(updatedState, resourceId, sell), currentSystemId, resourceId, Date.now())) });
+    if (basePrice > 0) {
+      const priceBefore = getLocalPrice(state, resourceId, currentSystemId);
+      const priceAfter = getLocalPrice(updatedState, resourceId, currentSystemId);
+      useUiStore.getState().recordSale({ resourceId, units: sell, isk, priceChange: priceBefore > 0 ? priceAfter / priceBefore - 1 : 0 });
+    }
     return true;
   },
 
-  buyResourceFromSystem: (resourceId, systemId, amount, securityFilter = 'shortest') => {
+  buyResourceFromSystem: (resourceId, systemId, amount) => {
     const { state } = get();
     if (!state.unlocks['system-market']) return false;
 
@@ -902,14 +907,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (systemId !== currentSystemId && !state.galaxy.visitedSystems?.[systemId]) return false;
 
     const galaxySystems = generateGalaxy(state.galaxy.seed);
-    const targetSystem = galaxySystems.find(system => system.id === systemId);
+    const targetSystem = systemById(galaxySystems, systemId);
     if (!targetSystem) return false;
 
     const systemIndex = Math.max(0, galaxySystems.findIndex(system => system.id === systemId));
     const station = getStationInSystem(targetSystem, state.galaxy.seed, systemIndex);
     if (!station || !station.services.includes('market')) return false;
 
-    const quote = getRemotePurchaseQuote(state, resourceId, systemId, buyAmount, securityFilter);
+    const quote = getPurchaseQuote(state, resourceId, systemId, buyAmount);
     if (!quote) return false;
 
     const credits = state.resources['credits'] ?? 0;
@@ -921,11 +926,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     const updatedState = {
-      ...state,
+      ...noteIsk(state, 'goods', -quote.totalCost, { systemId }),
       resources: {
         ...state.resources,
         credits: credits - quote.totalCost,
-        [resourceId]: (state.resources[resourceId] ?? 0) + buyAmount,
       },
       systems: {
         ...state.systems,
@@ -937,12 +941,34 @@ export const useGameStore = create<GameStore>((set, get) => ({
       galaxy: recordMarketTrade(state, resourceId, systemId, -buyAmount),
     };
 
-    set({
-      state: {
-        ...updatedState,
-        tutorial: evaluateTutorialState(updatedState),
-      },
-    });
+    const deposited = depositGoods(updatedState, systemId, { [resourceId]: { units: buyAmount, cost: quote.totalCost } });
+    set({ state: withCorpNews(contactFromTrade(markBought(state, deposited, resourceId), systemId, resourceId, Date.now())) });
+    return true;
+  },
+
+  sellStationGoods: (systemId, resourceId, units) => {
+    const { state } = get();
+    if (!state.unlocks['system-market']) return false;
+    const before = getLocalPrice(state, resourceId, systemId);
+    const sold = sellGoodsAt(state, systemId, resourceId, units);
+    if (!sold) return false;
+    set({ state: withCorpNews(contactFromTrade(sold.state, systemId, resourceId, Date.now())) });
+    const after = getLocalPrice(sold.state, resourceId, systemId);
+    useUiStore.getState().recordSale({ resourceId, units: Math.floor(units), isk: sold.isk, priceChange: before > 0 ? after / before - 1 : 0 });
+    return true;
+  },
+
+  hireCourier: (fromSystemId, toSystemId, resourceIds) => {
+    const next = hireCourier(get().state, fromSystemId, toSystemId, resourceIds);
+    if (!next) return false;
+    set({ state: next });
+    return true;
+  },
+
+  sendFleetForGoods: (fleetId, fromSystemId, toSystemId, resourceIds) => {
+    const next = sendFleetForGoods(get().state, fleetId, fromSystemId, toSystemId, resourceIds);
+    if (!next) return false;
+    set({ state: withJoinTarget(next, fleetId, null) });
     return true;
   },
 
@@ -1009,6 +1035,49 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!trimmed) return;
     set({ state: { ...state, corp: { ...state.corp, name: trimmed } } });
   },
+
+  foundCorporation: (choice) => {
+    set({ state: syncDesigns({ ...foundCorporation(choice), settings: get().state.settings }), offlineSummary: null });
+    get().saveToStorage();
+  },
+
+  markHqSeen: () => set(({ state }) => ({ state: withHistory(state, { seenAt: state.lastUpdatedAt }) })),
+  toggleCorpFocus: (focus) => applyTo(set, get, state => withFocusToggled(state, focus)),
+
+  takeLoan: (amount, hours) => applyTo(set, get, state => takeLoan(state, amount, hours)),
+
+  acceptContract: (offerId, fleetId) => applyTo(set, get, state => acceptContract(state, offerId, fleetId)),
+  sendOnContract: (contractId, fleetId) => applyTo(set, get, state => sendOnContract(state, contractId, fleetId)),
+  deliverContract: (contractId) => applyTo(set, get, state => deliverContract(state, contractId)),
+  dropContract: (contractId) => applyTo(set, get, state => dropContract(state, contractId)),
+  huntLeader: (fleetId, leaderId) => applyTo(set, get, state => {
+    const next = huntLeaderInState(state, fleetId, leaderId);
+    return next && withJoinTarget(next, fleetId, null);
+  }),
+  assaultStronghold: (fleetId, holdId) => applyTo(set, get, state => assaultStronghold(state, fleetId, holdId)),
+  dropChain: (chainId) => applyTo(set, get, state => dropChain(state, chainId)),
+  chartConstellation: (fleetId, chartKey) => applyTo(set, get, state => sendToChart(state, fleetId, chartKey)),
+  settleChart: (chartKey, fate) => applyTo(set, get, state => settleChart(state, chartKey, fate)),
+  startExpedition: (fleetId, doorId, depth, supplies) => applyTo(set, get, state => startExpedition(state, fleetId, doorId, depth, supplies)),
+  turnBack: (expeditionId) => applyTo(set, get, state => callBack(state, expeditionId)),
+  startSkillTree: (path, start) => applyTo(set, get, state => startTreeAt(state, path, start)),
+  takeSkill: (path, node) => applyTo(set, get, state => takeSkill(state, path, node)),
+  takeBackSkill: (path, node) => applyTo(set, get, state => takeBackSkill(state, path, node)),
+  clearSkillTree: (path) => applyTo(set, get, state => clearTree(state, path)),
+  addPartner: (corpId) => applyTo(set, get, state => addPartner(state, corpId)),
+  dropPartner: (corpId) => applyTo(set, get, state => dropPartner(state, corpId)),
+  deliverToPartner: (corpId) => applyTo(set, get, state => deliverToPartner(state, corpId)),
+  createDesign: (name, hullId, traits) => applyTo(set, get, state => createDesign(state, name, hullId, traits)),
+  removeDesign: (designId) => applyTo(set, get, state => removeDesign(state, designId)),
+  setRouteLegs: (routeId, legs) => applyTo(set, get, state => withRouteLegs(state, routeId, legs)),
+  startSupplyLine: (fleetId, recipeId) => applyTo(set, get, state => startSupplyLine(state, fleetId, recipeId)),
+  claimPocket: (systemId) => applyTo(set, get, state => claimPocket(state, systemId)),
+  openCharter: (regionIndex) => applyTo(set, get, state => openCharter(state, regionIndex)),
+  buyCharterPoint: (regionIndex) => applyTo(set, get, state => buyPoint(state, regionIndex)),
+  setCharterPlan: (regionIndex, plan) => applyTo(set, get, state => setPlan(state, regionIndex, plan)),
+  nameCapital: (regionIndex) => applyTo(set, get, state => nameCapital(state, regionIndex)),
+
+  repayLoan: (loanId) => applyTo(set, get, state => repayLoan(state, loanId)),
 
   setAudioEnabled: (enabled) => {
     const { state } = get();
@@ -1163,7 +1232,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     set({
       state: {
-        ...state,
+        ...noteEvents(noteIsk(state, 'hiring', -offer.hiringCost), [{ at: state.lastUpdatedAt, kind: 'crew', tone: 'plain', title: `Hired ${newPilot.name}` }]),
         resources: { ...state.resources, 'credits': credits - offer.hiringCost },
         systems: {
           ...state.systems,
@@ -1227,8 +1296,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     return true;
   },
 
-  createPlayerFleet: (name, shipIds) => {
-    const newState = createPlayerFleet(get().state, name, shipIds);
+  createPlayerFleet: (name, shipIds, firstWing) => {
+    const newState = createPlayerFleet(get().state, name, shipIds, firstWing);
     if (!newState) return null;
     // Extract the newly created fleet ID (the one not present before)
     const before = new Set(Object.keys(get().state.systems.fleet.fleets));
@@ -1293,12 +1362,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!fleet || hasDispatchedHaulingWing(fleet)) return false;
     const newState = issueFleetGroupOrder(state, fleetId, destinationId, securityFilter, pauseOnArrival);
     if (!newState) return false;
-    const evaluatedTutorial = evaluateTutorialState(newState);
-    set({
-      state: tutorialStatesEqual(newState.tutorial, evaluatedTutorial)
-        ? newState
-        : { ...newState, tutorial: evaluatedTutorial },
-    });
+    set({ state: withJoinTarget(withRoamAnchor(newState, fleetId, destinationId), fleetId, null) });
     return true;
   },
 
@@ -1360,7 +1424,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!fleet || hasDispatchedHaulingWing(fleet)) return false;
     const newState = cancelFleetGroupOrder(state, fleetId);
     if (!newState) return false;
-    set({ state: newState });
+    set({ state: fleet.chartingKey ? withJoinTarget(newState, fleetId, null) : newState });
     return true;
   },
 
@@ -1378,10 +1442,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
     return true;
   },
 
-  issuePatrolOrder: (fleetId) => {
-    const newState = issuePatrolOrderInState(get().state, fleetId);
+  issuePatrolOrder: (fleetId, systemId) => {
+    const fleet = get().state.systems.fleet.fleets[fleetId];
+    if (!fleet || !issuePatrolOrderInState(get().state, fleetId, systemId)) return false;
+    if (systemId && systemId !== fleet.currentSystemId && !get().issueFleetGroupOrder(fleetId, systemId, 'shortest')) return false;
+    const newState = issuePatrolOrderInState(get().state, fleetId, systemId);
     if (!newState) return false;
-    set({ state: newState });
+    set({ state: withJoinTarget(newState, fleetId, null) });
+    return true;
+  },
+
+  sendFleetToJoin: (fleetId, targetFleetId) => {
+    const { state } = get();
+    const fleet = state.systems.fleet.fleets[fleetId];
+    const target = state.systems.fleet.fleets[targetFleetId];
+    if (!fleet || !target || fleet.id === target.id || fleet.fleetOrder || fleet.combatOrder || hasDispatchedHaulingWing(fleet)) return false;
+    const meetAt = (state.systems.fleet.tradeRoutes ?? []).find(route => route.fleetId === targetFleetId && route.enabled)?.fromSystemId
+      ?? target.miningOriginSystemId
+      ?? target.currentSystemId;
+    const moved = fleet.currentSystemId === meetAt ? state : issueFleetGroupOrder(state, fleetId, meetAt, 'shortest');
+    if (!moved) return false;
+    set({ state: withJoinTarget(moved, fleetId, targetFleetId) });
     return true;
   },
 
@@ -1403,15 +1484,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   createTradeRoute: (params) => {
     const state = get().state;
-    const tradeLevel  = state.systems.skills.levels['trade'] ?? 0;
-    if (tradeLevel < 3) return false;
+    if (!holds(state, 'trade-routes')) return false;
 
     const existing  = state.systems.fleet.tradeRoutes ?? [];
-    const maxRoutes = Math.max(1, tradeLevel - 2); // III=1, IV=2, V=3
-    if (existing.length >= maxRoutes) return false;
+    if (routeSlotsLeft(state) < 1) return false;
+    if (closedToTrade(state, params.fromSystemId) || closedToTrade(state, params.toSystemId)) return false;
 
     // Verify the fleet exists
-    if (!state.systems.fleet.fleets[params.fleetId]) return false;
+    if (!state.systems.fleet.fleets[params.fleetId] || state.systems.fleet.fleets[params.fleetId].awayUntil) return false;
 
     const newRoute: TradeRoute = {
       id:               `route-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1427,6 +1507,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lastRunProfit:    null,
       totalRunsCompleted: 0,
       mode:             params.mode ?? 'trade',
+      ...(params.pickFromPost ? { pickFromPost: true } : {}),
+      ...(params.dropAtPost ? { dropAtPost: true } : {}),
     };
 
     set(s => ({
@@ -1456,6 +1538,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }));
   },
 
+  changeTradeRoute: (routeId, change) => {
+    const { state } = get();
+    const routes = state.systems.fleet.tradeRoutes ?? [];
+    if (!routes.some(route => route.id === routeId && !route.contractId && !route.recipeId)) return false;
+    const nextRun = { ...change, amountPerRun: Math.max(1, Math.floor(change.amountPerRun)) };
+    set({ state: { ...state, systems: { ...state.systems, fleet: { ...state.systems.fleet, tradeRoutes: routes.map(route => route.id === routeId ? { ...route, nextRun } : route) } } } });
+    return true;
+  },
+
   toggleTradeRoute: (routeId) => {
     set(s => ({
       state: {
@@ -1465,7 +1556,41 @@ export const useGameStore = create<GameStore>((set, get) => ({
           fleet: {
             ...s.state.systems.fleet,
             tradeRoutes: (s.state.systems.fleet.tradeRoutes ?? []).map(r =>
-              r.id === routeId ? { ...r, enabled: !r.enabled } : r,
+              r.id === routeId ? { ...r, enabled: !r.enabled, pausedForLoss: false, healthySince: null } : r,
+            ),
+          },
+        },
+      },
+    }));
+  },
+
+  setTradeRouteHop: (routeId, end, on) => {
+    set(s => ({
+      state: {
+        ...s.state,
+        systems: {
+          ...s.state.systems,
+          fleet: {
+            ...s.state.systems.fleet,
+            tradeRoutes: (s.state.systems.fleet.tradeRoutes ?? []).map(r =>
+              r.id === routeId ? { ...r, [end]: on, health: undefined } : r,
+            ),
+          },
+        },
+      },
+    }));
+  },
+
+  setTradeRouteAutoPause: (routeId, autoPause) => {
+    set(s => ({
+      state: {
+        ...s.state,
+        systems: {
+          ...s.state.systems,
+          fleet: {
+            ...s.state.systems.fleet,
+            tradeRoutes: (s.state.systems.fleet.tradeRoutes ?? []).map(r =>
+              r.id === routeId ? { ...r, autoPause } : r,
             ),
           },
         },
@@ -1544,7 +1669,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     set({
       state: {
-        ...state,
+        ...noteIsk(state, 'fees', alreadyRegistered ? 0 : -station.registrationCost, { systemId: system.id }),
         resources: alreadyRegistered
           ? state.resources
           : { ...state.resources, credits: credits - station.registrationCost },
@@ -1585,6 +1710,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
+  advancePost: (systemId) => {
+    const { state } = get();
+    const next = advancePost(state, systemId);
+    if (!next) return false;
+    set({ state: next });
+    return true;
+  },
+
   deployPOS: (systemId) => {
     const { state } = get();
     const factions = state.systems.factions;
@@ -1604,8 +1737,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       systemId,
       name: getOutpostDisplayName(system.name),
       builtAt: Date.now(),
-      level: 1,
+      level: 3,
       storageBonus: 0.5,
+      tier: 3 as const,
+      damagedAt: null,
     };
 
     set({
@@ -1991,12 +2126,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   assignWingToMiningBelt: (fleetId, wingId, beltId) => {
     const newState = assignWingToMiningBelt(get().state, fleetId, wingId, beltId);
     if (!newState) return false;
-    const evaluatedTutorial = evaluateTutorialState(newState);
-    set({
-      state: tutorialStatesEqual(newState.tutorial, evaluatedTutorial)
-        ? newState
-        : { ...newState, tutorial: evaluatedTutorial },
-    });
+    set({ state: newState });
     return true;
   },
 
@@ -2044,7 +2174,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setFleetScanning: (fleetId, scanning) => {
     const { state } = get();
     const fleet = state.systems.fleet.fleets[fleetId];
-    if (!fleet) return false;
+    if (!fleet || fleet.awayUntil) return false;
     set({
       state: {
         ...state,
@@ -2054,7 +2184,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             ...state.systems.fleet,
             fleets: {
               ...state.systems.fleet.fleets,
-              [fleetId]: { ...fleet, isScanning: scanning },
+              [fleetId]: { ...fleet, chartingKey: undefined, surveyVisit: undefined, isScanning: scanning, surveyAnchorId: scanning ? fleet.fleetOrder?.destinationSystemId ?? fleet.currentSystemId : undefined },
             },
           },
         },
@@ -2065,79 +2195,50 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   lootSite: (fleetId, anomalyId) => {
     const { state } = get();
-    const fleet = state.systems.fleet.fleets[fleetId];
-    if (!fleet) return false;
-
-    const systemId = fleet.currentSystemId ?? state.galaxy.currentSystemId;
-    const systemAnomalies = state.galaxy.anomalies[systemId] ?? [];
-    const anomaly = systemAnomalies.find(a => a.id === anomalyId);
-    if (!anomaly || !anomaly.revealed || anomaly.depleted) return false;
-
-    const isDataSite  = anomaly.type === 'data-site';
-    const isRelicSite = anomaly.type === 'relic-site';
-    if (!isDataSite && !isRelicSite) return false;
-
-    const hasHacking    = isDataSite  && !!state.unlocks['loot-data-sites'];
-    const hasArchaeology = isRelicSite && !!state.unlocks['loot-relic-sites'];
-    if (!hasHacking && !hasArchaeology) return false;
-
-    // Award loot into state.resources
-    const loot: Record<string, number> = isDataSite
-      ? { 'datacore-electronic': 2 + Math.floor(Math.random() * 3), 'datacore-mechanical': 1 + Math.floor(Math.random() * 2) }
-      : { 'advanced-alloy': 3 + Math.floor(Math.random() * 4), 'datacore-starship': 1 + Math.floor(Math.random() * 2) };
-
-    const newResources = { ...state.resources };
-    for (const [id, qty] of Object.entries(loot)) {
-      newResources[id] = (newResources[id] ?? 0) + qty;
-    }
-
-    const updatedAnomalies = systemAnomalies.map(a =>
-      a.id === anomalyId ? { ...a, depleted: true } : a,
-    );
-
-    set({
-      state: {
-        ...state,
-        resources: newResources,
-        galaxy: {
-          ...state.galaxy,
-          anomalies: { ...state.galaxy.anomalies, [systemId]: updatedAnomalies },
-        },
-      },
-    });
+    const anomaly = (state.galaxy.anomalies[state.systems.fleet.fleets[fleetId]?.currentSystemId ?? ''] ?? []).find(candidate => candidate.id === anomalyId);
+    if (!anomaly || (anomaly.type !== 'data-site' && anomaly.type !== 'relic-site' && anomaly.type !== 'combat-site')) return false;
+    const next = workSite(state, fleetId, anomalyId, Date.now());
+    if (!next) return false;
+    set({ state: anomaly.type === 'data-site' ? withCorpNews(contactFromDataSite(next, anomaly.systemId, Date.now())) : next });
     return true;
   },
 
   activateOrePocket: (fleetId, anomalyId) => {
     const { state } = get();
+    const anomaly = (state.galaxy.anomalies[state.systems.fleet.fleets[fleetId]?.currentSystemId ?? ''] ?? []).find(candidate => candidate.id === anomalyId);
+    if (anomaly?.type !== 'ore-pocket') return false;
+    const next = workSite(state, fleetId, anomalyId, Date.now());
+    if (!next) return false;
+    set({ state: next });
+    return true;
+  },
+
+  jumpWormhole: (fleetId, anomalyId) => {
+    const next = jumpWormhole(get().state, fleetId, anomalyId, Date.now());
+    if (!next) return false;
+    set({ state: next });
+    return true;
+  },
+
+  sendFleetToMine: (fleetId, wingId, beltId, systemId) => {
+    const next = sendFleetToMine(get().state, fleetId, wingId, beltId, systemId);
+    if (!next) return false;
+    set({ state: withJoinTarget(next, fleetId, null) });
+    return true;
+  },
+
+  exploreSystem: (fleetId, systemId) => {
+    const { state } = get();
     const fleet = state.systems.fleet.fleets[fleetId];
-    if (!fleet) return false;
-
-    const systemId = fleet.currentSystemId ?? state.galaxy.currentSystemId;
-    const systemAnomalies = state.galaxy.anomalies[systemId] ?? [];
-    const anomaly = systemAnomalies.find(a => a.id === anomalyId);
-    if (!anomaly || !anomaly.revealed || anomaly.depleted || anomaly.type !== 'ore-pocket') return false;
-
-    // Award a bonus ore haul proportional to the fleet's mining power
-    const shipCount = getOperationalFleetShipIds(fleet).length;
-    const bonusOre  = 200 + shipCount * 80;
-    const newResources = { ...state.resources };
-    newResources['ferrite'] = (newResources['ferrite'] ?? 0) + bonusOre;
-
-    const updatedAnomalies = systemAnomalies.map(a =>
-      a.id === anomalyId ? { ...a, depleted: true, bonusExpiresAt: null } : a,
-    );
-
-    set({
-      state: {
-        ...state,
-        resources: newResources,
-        galaxy: {
-          ...state.galaxy,
-          anomalies: { ...state.galaxy.anomalies, [systemId]: updatedAnomalies },
-        },
-      },
-    });
+    if (!fleet || fleet.awayUntil || fleet.combatOrder || fleet.joinFleetId || hasDispatchedHaulingWing(fleet) || getOperationalFleetShipIds(fleet).length === 0) return false;
+    let next: GameState = state;
+    if (fleet.currentSystemId !== systemId) {
+      const moved = issueFleetGroupOrder(state, fleetId, systemId, 'shortest');
+      if (!moved) return false;
+      next = moved;
+    }
+    const target = next.systems.fleet.fleets[fleetId];
+    set({ state: { ...next, systems: { ...next.systems, fleet: { ...next.systems.fleet, fleets: { ...next.systems.fleet.fleets, [fleetId]: { ...target, surveyVisit: undefined, isScanning: true, surveyAnchorId: systemId, chartingKey: undefined } } } } } });
     return true;
   },
 
@@ -2151,9 +2252,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const save = loadGame();
     if (!save) return;
 
-    // Version guard: discard saves from pre-pivot (version < 2)
-    if (save.version < 2) {
-      console.info('[Idleverse] Old save format detected (v%d). Starting fresh.', save.version);
+    if (save.version < OLDEST_LOADABLE_SAVE_VERSION) {
+      backUpSave(save.version);
+      console.info('[Idleverse] Old save format detected (v%d). It was backed up and a fresh game started.', save.version);
       return;
     }
 
@@ -2241,7 +2342,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     patchedSystems.market = {
       ...patchedSystems.market,
-      prices: { ...defaults.systems.market.prices, ...(patchedSystems.market.prices ?? {}) },
+      prices: { ...(patchedSystems.market.prices ?? {}), ...defaults.systems.market.prices },
     };
 
     // Patch fleet Phase 4 — discoveries feed, isScanning flag on every fleet; FC-1b cargoHold; FC-3 wings
@@ -2270,9 +2371,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     patchedSystems.fleet = { ...patchedSystems.fleet, fleets: patchedFleets4 };
 
-    // Recompute skill-derived modifiers from saved skill levels (safety net)
-    const recomputedModifiers = buildModifiersFromSkills(patchedSystems.skills);
-    const recomputedUnlocks   = buildUnlocksFromSkills(patchedSystems.skills);
+    const recomputedUnlocks   = licenceUnlocks(save.state.licences ?? {});
+    const currentTree         = withCurrentShape(save.state);
 
     // Migrate pilot → corp (FC-1G): old saves had state.pilot, new saves use state.corp
     const migratedCorp: typeof defaults.corp = save.state.corp ?? {
@@ -2289,14 +2389,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       settings:  patchedSettings,
       systems:   patchedSystems,
       unlocks:   { ...patchedUnlocks,  ...recomputedUnlocks },
-      modifiers: { ...save.state.modifiers, ...recomputedModifiers },
+      modifiers: withTreeModifiers(currentTree, CORP_BASE_MODIFIERS),
+      paths:     currentTree.paths,
       notifications: patchedNotifications,
-      tutorial: save.state.tutorial ?? defaults.tutorial,
       // Patch galaxy if it was added after this save was written
       galaxy:    save.state.galaxy
         ? {
             ...withoutLegacyPressure(save.state.galaxy),
-            galacticSliceZ:  save.state.galaxy.galacticSliceZ  ?? 0.5,
             npcGroupStates:  save.state.galaxy.npcGroupStates ?? {},
             anomalies:       save.state.galaxy.anomalies       ?? {},
             marketStock:     save.state.galaxy.marketStock     ?? {},
@@ -2304,11 +2403,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : defaults.galaxy,
     };
 
-    const tutorialEvaluatedState = {
-      ...patchedState,
-      tutorial: evaluateTutorialState(patchedState),
-    };
-    const { newState, summary } = processOfflineProgress(tutorialEvaluatedState, Date.now());
+    const { newState, summary } = processOfflineProgress(syncDesigns(withPastXp(patchedState)), Date.now());
     set({
       state: newState,
       offlineSummary: summary.elapsedSeconds >= RETURN_SUMMARY_MIN_SECONDS ? summary : null,
@@ -2320,52 +2415,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { newState, summary } = processOfflineProgress(state, Date.now());
     if (summary.elapsedSeconds < 1) return;
 
-    const tutorialEvaluatedState = {
-      ...newState,
-      tutorial: evaluateTutorialState(newState),
-    };
-
     set({
-      state: tutorialEvaluatedState,
+      state: newState,
       offlineSummary: showSummary && summary.elapsedSeconds >= RETURN_SUMMARY_MIN_SECONDS ? summary : null,
     });
   },
 
   dismissOfflineSummary: () => set({ offlineSummary: null }),
-
-  completeTutorialStep: (stepId) => set((store) => ({
-    state: {
-      ...store.state,
-      tutorial: completeTutorialStepState(store.state, stepId),
-    },
-  })),
-
-  skipTutorial: () => set((store) => ({
-    state: {
-      ...store.state,
-      tutorial: skipTutorialState(store.state),
-    },
-  })),
-
-  restartTutorial: () => set((store) => ({
-    state: {
-      ...store.state,
-      tutorial: restartTutorialState(),
-    },
-  })),
-
-  evaluateTutorialProgress: () => set((store) => {
-    const nextTutorial = evaluateTutorialState(store.state);
-    if (tutorialStatesEqual(store.state.tutorial, nextTutorial)) {
-      return store;
-    }
-    return {
-      state: {
-        ...store.state,
-        tutorial: nextTutorial,
-      },
-    };
-  }),
 
   markNotificationRead: (notificationId) => set((store) => ({
     state: {
@@ -2430,10 +2486,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   clearSave: () => {
     deleteSave();
-    set({ state: createInitialState(), offlineSummary: null });
+    set({ state: createUnfoundedState(), offlineSummary: null });
   },
 }));
 
 // Export for backwards-compat with any surviving imports
-export type { SkillQueueEntry };
 

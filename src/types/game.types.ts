@@ -1,5 +1,9 @@
-﻿import type { GalaxyState } from '@/types/galaxy.types';
-import type { FactionsState, FleetOrder } from '@/types/faction.types';
+﻿import type { FocusId } from '@/game/focus/focus.config';
+import type { HistoryState } from '@/types/history.types';
+import type { LicencesHeld, LicenceRequirement } from '@/types/licence.types';
+import type { PathsState } from '@/types/paths.types';
+import type { GalaxyState } from '@/types/galaxy.types';
+import type { FactionsState, FleetOrder, PostStash } from '@/types/faction.types';
 import type { CombatOrder, CombatLogEntry } from '@/types/combat.types';
 
 // ─── Exploration ───────────────────────────────────────────────────────────
@@ -27,6 +31,16 @@ export interface Anomaly {
   massRemaining: number | null;
   /** Wormhole / time-limited anomaly expiry (unix-ms). null = does not expire. */
   expiresAt: number | null;
+  /** <summary>When a fleet last fought this hideout without winning (unix-ms); it waits before trying again.</summary> */
+  attemptedAt?: number;
+  /** <summary>What the site's loot is multiplied by; missing means 1.</summary> */
+  lootScale?: number;
+  /** <summary>What the strength and loot of the site's guardians are multiplied by; missing means 1.</summary> */
+  guardScale?: number;
+  /** <summary>A module found nowhere else that the site holds.</summary> */
+  uniqueModule?: string;
+  /** <summary>True for a cleared hideout whose guardians came back once.</summary> */
+  woken?: boolean;
 }
 
 export interface DiscoveryEntry {
@@ -36,6 +50,43 @@ export interface DiscoveryEntry {
   anomalyName: string;
   systemId: string;
   systemName: string;
+  /** <summary>The fleet that worked the site, for entries recording a worked site.</summary> */
+  fleetId?: string;
+  /** <summary>The name of the fleet that worked the site.</summary> */
+  fleetName?: string;
+  /** <summary>What working the site gave the corporation; present only on entries recording a worked site.</summary> */
+  loot?: Record<string, number>;
+  /** <summary>Marks earned from working the site.</summary> */
+  credits?: number;
+}
+
+/** <summary>A scanning fleet's stay in one system.</summary> */
+export interface SurveyVisit {
+  systemId: string;
+  /** <summary>Finds after this time belong to the next report.</summary> */
+  since: number;
+  /** <summary>The signal cycle already reported on.</summary> */
+  reported?: number;
+}
+
+/** <summary>What a fleet found in one system once every signal there was scanned, sent even when there were none.</summary> */
+export interface SurveyReport {
+  id: string;
+  timestamp: number;
+  fleetId: string;
+  fleetName: string;
+  systemId: string;
+  systemName: string;
+  /** <summary>The kinds of site the fleet worked.</summary> */
+  worked: AnomalyType[];
+  /** <summary>The kinds of site it found and could not work.</summary> */
+  left: AnomalyType[];
+  /** <summary>How many signals the system held this cycle, worked or not.</summary> */
+  signals: number;
+  loot: Record<string, number>;
+  credits: number;
+  /** <summary>The system it scans next, or null when it waits for fresh signals.</summary> */
+  nextSystemId: string | null;
 }
 
 // ─── Resource ──────────────────────────────────────────────────────────────
@@ -119,25 +170,6 @@ export interface SkillDefinition {
   effects: SkillEffect[];
   /** skillId → minimum level required before this skill can be trained. */
   prerequisiteSkills?: Record<string, number>;
-  /** Unlock keys granted when the skill reaches level 1. */
-  unlocks?: string[];
-  /** If true, pilots can train this skill individually (in addition to corp-wide leveling). */
-  pilotTrainable?: boolean;
-}
-
-export interface SkillQueueEntry {
-  skillId: string;
-  targetLevel: 1 | 2 | 3 | 4 | 5;
-}
-
-export interface SkillsState {
-  /** Current level per skill (0 = untrained). */
-  levels: Record<string, number>;
-  activeSkillId: string | null;
-  /** Seconds elapsed training the current active level. */
-  activeProgress: number;
-  /** Queued skills (up to 50 entries). */
-  queue: SkillQueueEntry[];
 }
 
 // ─── Mining ────────────────────────────────────────────────────────────────
@@ -150,7 +182,7 @@ export interface OreBeltDefinition {
   description: string;
   securityTier: OreSecurityTier;
   outputs: Array<{ resourceId: string; baseRate: number }>;
-  requiredSkill?: { skillId: string; minLevel: number };
+  requiredLicence?: LicenceRequirement;
   /** Total ore units in the belt before it is exhausted. */
   poolSize: number;
   /** Seconds until the belt respawns after being exhausted. */
@@ -166,7 +198,6 @@ export interface MiningUpgradeDefinition {
   baseCost: Record<string, number>;
   maxLevel: number;
   effects: Record<string, number>;
-  prerequisiteSkill?: { skillId: string; minLevel: number };
 }
 
 export interface MiningState {
@@ -211,7 +242,7 @@ export interface ManufacturingRecipeDefinition {
   outputs: Record<string, number>;
   timeCost: number;
   category: 'component' | 'ship' | 'module' | 'ammo';
-  requiredSkill?: { skillId: string; minLevel: number };
+  requiredLicence?: LicenceRequirement;
   /** True for T2 recipes — requires a corresponding T2 BPC to queue the job. */
   isTech2?: boolean;
 }
@@ -275,10 +306,29 @@ export interface MarketState {
   lastTickAt: number;
   /** Auto-sell settings per resource: auto-sell surplus above threshold. */
   autoSell: Record<string, { enabled: boolean; threshold: number }>;
-  /** Lifetime ISK earned per resource from manual and auto sells. */
+  /** Lifetime marks earned per resource from manual and auto sells. */
   lifetimeSold: Record<string, number>;
   /** Lifetime Credits spent per resource from direct market purchases. */
   lifetimeBought: Record<string, number>;
+  /** <summary>Goods the corporation owns that wait at stations away from HQ, by system then good. Missing when there are none.</summary> */
+  stationGoods?: Record<string, Record<string, PostStash>>;
+  /** <summary>Goods on their way with paid couriers. Missing when there are none.</summary> */
+  shipments?: CourierShipment[];
+  /** <summary>How many couriers the corporation has hired, used to number shipments.</summary> */
+  shipmentCount?: number;
+}
+
+/** <summary>Goods a paid courier is flying between two systems. Couriers always arrive with everything.</summary> */
+export interface CourierShipment {
+  id: string;
+  fromSystemId: string;
+  toSystemId: string;
+  /** <summary>Units and cost of each good, with the courier's fee shared into the costs.</summary> */
+  goods: Record<string, PostStash>;
+  fee: number;
+  path: string[];
+  departedAt: number;
+  arrivesAt: number;
 }
 
 // ─── Notifications / Inbox ───────────────────────────────────────────────
@@ -300,7 +350,10 @@ export type NotificationSeverity = 'critical' | 'warning' | 'success' | 'info' |
 export type NotificationTargetPanelId =
   | 'overview'
   | 'inbox'
-  | 'skills'
+  | 'corporations'
+  | 'paths'
+  | 'licences'
+  | 'tree'
   | 'mining'
   | 'manufacturing'
   | 'reprocessing'
@@ -309,7 +362,7 @@ export type NotificationTargetPanelId =
   | 'starmap'
   | 'system';
 
-export type NotificationTargetEntityType = 'fleet' | 'pilot' | 'ship' | 'wing' | 'skill' | 'resource' | 'system' | 'anomaly' | 'panel';
+export type NotificationTargetEntityType = 'fleet' | 'pilot' | 'ship' | 'wing' | 'licence' | 'resource' | 'system' | 'anomaly' | 'panel';
 
 export interface NotificationFocusTarget {
   panelId: NotificationTargetPanelId;
@@ -339,28 +392,6 @@ export interface NotificationState {
   entries: NotificationEntry[];
 }
 
-// ─── Tutorial / Onboarding ───────────────────────────────────────────────
-
-export type TutorialStepId =
-  | 'welcome-briefing'
-  | 'command-deck'
-  | 'queue-first-skill'
-  | 'complete-first-skill'
-  | 'first-sale'
-  | 'fleet-command-intro'
-  | 'starmap-dispatch-fleet'
-  | 'fleet-arrival-watch'
-  | 'system-assign-mining'
-  | 'mining-readout'
-  | 'guidance-handoff';
-
-export interface TutorialState {
-  currentStepId: TutorialStepId | null;
-  completedStepIds: TutorialStepId[];
-  skippedAt: number | null;
-  completedAt: number | null;
-}
-
 // ─── Trade Routes ────────────────────────────────────────────────────────────
 
 export interface TradeRoute {
@@ -377,21 +408,82 @@ export interface TradeRoute {
   enabled: boolean;
   /** Units currently in transit (bought at fromSystem, not yet sold at toSystem). */
   inTransit: number;
-  /** Total ISK cost paid to purchase the in-transit cargo. Used to compute run profit. */
+  /** <summary>When the run being flown loaded its cargo.</summary> */
+  runStartedAt?: number;
+  /** Total marks cost paid to purchase the in-transit cargo. Used to compute run profit. */
   buyCostForTransit: number;
-  /** ISK profit from the most recently completed run. null = no run completed yet. */
+  /** marks profit from the most recently completed run. null = no run completed yet. */
   lastRunProfit: number | null;
   /** Total runs completed since route creation. */
   totalRunsCompleted: number;
   /**
    * What the route does with its cargo. 'trade' (the default) buys at fromSystem and sells at toSystem.
-   * 'export' loads goods from the corp's own stock at HQ (fromSystem) instead of buying them; lastRunProfit is the gain over selling them at HQ.
+   * 'export' loads goods from the corporation's own stock at HQ (fromSystem) instead of buying them; lastRunProfit is the gain over selling them at HQ.
    * 'import' buys at fromSystem and keeps the cargo at HQ (toSystem) for industry instead of selling it; lastRunProfit is the saving over buying at HQ.
    */
   mode?: TradeRouteMode;
+  /** <summary>How the route's next run looked when it was last judged, before loading cargo.</summary> */
+  health?: TradeRouteHealth;
+  /** <summary>Whether the route pauses itself before a run that would lose money. Missing means on.</summary> */
+  autoPause?: boolean;
+  /** <summary>True while the route is paused because its next run would have lost money; it restarts by itself once the margin recovers.</summary> */
+  pausedForLoss?: boolean;
+  /** <summary>While paused for loss, when its predicted margin turned healthy, or null while it is not.</summary> */
+  healthySince?: number | null;
+  /** <summary>True when the route loads its cargo from the storage of the corporation Depot or Outpost at fromSystem instead of buying or loading at HQ.</summary> */
+  pickFromPost?: boolean;
+  /** <summary>True when the route unloads its cargo into the storage of the corporation Depot or Outpost at toSystem instead of selling it or keeping it at HQ.</summary> */
+  dropAtPost?: boolean;
+  /** <summary>The systems the loaded fleet flies through on its way to toSystem, kept from departure until pirate ambushes along it are settled on arrival. Missing or null when nothing is pending.</summary> */
+  ladenPath?: string[] | null;
+  /** <summary>The most recent pirate ambush on this route, or null when there has been none.</summary> */
+  lastAmbush?: RouteAmbush | null;
+  /** <summary>The cost of all cargo pirates have taken from this route.</summary> */
+  pirateLossTotal?: number;
+  /** <summary>What the route carries and where from its next empty return on. Missing when nothing is about to change.</summary> */
+  nextRun?: TradeRouteChange;
+  /** <summary>When the route last took on a new run, in milliseconds.</summary> */
+  changedAt?: number;
+  /** <summary>The supply contract the route delivers to. It is paid the contract's price, and the route ends with the contract.</summary> */
+  contractId?: string;
+  /** <summary>The runs a route with several stops flies in turn, each starting once the one before is sold. Missing on a route with one run.</summary> */
+  legs?: RouteLeg[];
+  /** <summary>Which of the runs the route is on, counted from 0.</summary> */
+  legIndex?: number;
+  /** <summary>The recipe a supply line keeps the factory building, from the inputs it brings to HQ.</summary> */
+  recipeId?: string;
+  /** <summary>When a supply line last looked for the best markets.</summary> */
+  plannedAt?: number;
+  /** <summary>True while a supply line buys nothing because a round would earn too little.</summary> */
+  waitsForPrices?: boolean;
+  /** <summary>What NPC convoys have paid to fly along, in marks.</summary> */
+  escortEarned?: number;
 }
 
-/** <summary>What a trade route does with its cargo: buy and sell, sell the corp's own goods, or bring goods home for industry.</summary> */
+/** <summary>One run of a trade route with several stops.</summary> */
+export interface RouteLeg {
+  /** <summary>What the run does with its cargo, as on the route itself; missing buys and sells.</summary> */
+  mode?: TradeRouteMode;
+  fromSystemId: string;
+  toSystemId: string;
+  resourceId: string;
+  amountPerRun: number;
+}
+
+/** <summary>A change to what a trade route carries and where it buys and sells.</summary> */
+export interface TradeRouteChange {
+  name: string;
+  /** <summary>Where the changed route buys. Missing keeps the system it buys in now.</summary> */
+  fromSystemId?: string;
+  toSystemId: string;
+  resourceId: string;
+  amountPerRun: number;
+}
+
+/** <summary>How a trade route's next run looks at current prices: a healthy margin, a thin one under 5%, or a loss.</summary> */
+export type TradeRouteHealth = 'healthy' | 'thin' | 'losing';
+
+/** <summary>What a trade route does with its cargo: buy and sell, sell the corporation's own goods, or bring goods home for industry.</summary> */
 export type TradeRouteMode = 'trade' | 'export' | 'import';
 
 // ─── Fleet ─────────────────────────────────────────────────────────────────
@@ -414,7 +506,7 @@ export interface ShipDefinition {
   miningYieldMultiplier: number;
   cargoCapacity: number;
   missionIncomePerSecond: number;
-  requiredSkill?: { skillId: string; minLevel: number };
+  requiredLicence?: LicenceRequirement;
 }
 
 export interface ShipInstance {
@@ -459,7 +551,7 @@ export interface FleetWing {
   cargoHold: Record<string, number>;
   /** Combat wing that escorts this wing on haul trips. */
   escortWingId: string | null;
-  /** True while this wing's ships are dispatched on a haul trip to Corp HQ. */
+  /** True while this wing's ships are dispatched on a haul trip to HQ. */
   isDispatched: boolean;
   /** System the wing departed from — used to issue the return trip. */
   haulingOriginSystemId: string | null;
@@ -469,9 +561,24 @@ export interface FleetWing {
   recentTransitArrival?: RecentTransitArrival | null;
   /** Timestamp (ms) of the last detached escort combat engagement for this wing convoy. */
   lastEscortCombatAt: number;
+  /** <summary>The path of the haul trip this wing is flying to HQ, settled for pirate ambushes on arrival. Missing or null when not hauling.</summary> */
+  ladenPath?: string[] | null;
 }
 
 // ─── Player Fleet (named group of ships) ───────────────────────────────────
+
+/** <summary>The outcome of a pirate ambush on a loaded trade route.</summary> */
+export interface RouteAmbush {
+  systemId: string;
+  groupName: string;
+  /** <summary>True when the route's security wing drove the pirates off.</summary> */
+  victory: boolean;
+  unitsLost: number;
+  /** <summary>The cost of the cargo taken.</summary> */
+  valueLost: number;
+  bountyEarned: number;
+  at: number;
+}
 
 /**
  * A named group of ships that travel and receive orders as a single unit.
@@ -480,6 +587,8 @@ export interface FleetWing {
 export interface PlayerFleet {
   id: string;
   name: string;
+  /** <summary>When the fleet was formed. Missing on fleets from before this was kept.</summary> */
+  createdAt?: number;
   /** IDs of ships assigned to this fleet. */
   shipIds: string[];
   /** Where the fleet is currently located. */
@@ -492,9 +601,17 @@ export interface PlayerFleet {
   doctrine: FleetDoctrine;
   /** Active combat engagement order. null = fleet is not engaged. */
   combatOrder: CombatOrder | null;
+  /** <summary>When the fleet last fought under a combat order, in milliseconds. A patrol regroups from here, even when it is ordered out again.</summary> */
+  lastFightAt?: number;
+  /** <summary>Patrol fights and hunts won in a row. Only kept while a skill pays for them.</summary> */
+  winStreak?: number;
   /** When true the fleet is actively scanning its current system for anomalies. */
   isScanning: boolean;
-  /** Ore currently held in this fleet's cargo holds, waiting to haul to Corp HQ. */
+  /** <summary>The system the fleet was sent to scan. Once a system is worked out, the fleet scans on within a few jumps of here. Missing on fleets that stay where they are.</summary> */
+  surveyAnchorId?: string;
+  /** <summary>The visit a scanning fleet is on: where, since when, and the signal cycle it last reported on. Missing until its scan starts.</summary> */
+  surveyVisit?: SurveyVisit;
+  /** Ore currently held in this fleet's cargo holds, waiting to haul to HQ. */
   cargoHold: Record<string, number>;
   /** The system the fleet was mining when auto-haul fired. Used to return the fleet after unloading. */
   miningOriginSystemId?: string;
@@ -506,6 +623,48 @@ export interface PlayerFleet {
   commanderId: string | null;
   /** Sub-groups of ships organized by role. Empty array = no wings defined. */
   wings: FleetWing[];
+  /** <summary>Another fleet this one is waiting to join as its security wing; the two merge once both are stopped in the same system. Missing or null when not joining.</summary> */
+  joinFleetId?: string | null;
+  /** <summary>The path of the loaded trip home the fleet is flying, settled for pirate ambushes when it reaches HQ. Missing or null when not hauling.</summary> */
+  ladenPath?: string[] | null;
+  /** <summary>The last hour in which pirates were rolled against this fleet's miners, counted in raid intervals since the epoch.</summary> */
+  lastRaidBucket?: number;
+  /** <summary>The fleet's most recent pirate encounter while mining or hauling ore home.</summary> */
+  lastRaid?: RouteAmbush | null;
+  /** <summary>The value of all ore pirates have taken from this fleet.</summary> */
+  pirateLossValue?: number;
+  /** <summary>Work the fleet starts when it reaches a system, such as mining the belt it was sent for. Missing when there is none.</summary> */
+  arrivalTask?: FleetArrivalTask;
+  /** <summary>The freight run the fleet is on, bringing goods from a station to another system. Missing or null when it has none.</summary> */
+  freight?: FleetFreight | null;
+  /** <summary>The constellation the fleet is charting, as a star chart key; missing when it is not charting one.</summary> */
+  chartingKey?: string;
+  /** <summary>When the fleet comes back from its expedition; missing unless it is on one. Until then it takes no orders.</summary> */
+  awayUntil?: number;
+}
+
+/** <summary>A fleet's run to bring goods waiting at a station to another system, in as many trips as it takes.</summary> */
+export interface FleetFreight {
+  /** <summary>Flying to the goods, flying with them, or going back to the belt the fleet was mining.</summary> */
+  phase: 'collect' | 'deliver' | 'return';
+  fromSystemId: string;
+  toSystemId: string;
+  /** <summary>The goods to bring, by resource id.</summary> */
+  goods: string[];
+  /** <summary>What is aboard now: units and cost of each good.</summary> */
+  cargo: Record<string, PostStash>;
+  /** <summary>The path flown with goods aboard, settled for pirate ambushes when they are unloaded.</summary> */
+  ladenPath?: string[] | null;
+  /** <summary>Where the fleet was mining before the run, to go back to; null when it was not mining.</summary> */
+  returnSystemId?: string | null;
+}
+
+/** <summary>Work a fleet was given for when it arrives: its wing starts mining a belt in that system.</summary> */
+export interface FleetArrivalTask {
+  type: 'mine';
+  systemId: string;
+  wingId: string;
+  beltId: string;
 }
 
 // ─── Pilot ─────────────────────────────────────────────────────────────────
@@ -566,7 +725,7 @@ export interface PilotInstance {
   morale: number;
   experience: number;
   stats: PilotStats;
-  /** ISK per real day. 0 for the player pilot. */
+  /** marks per real day. 0 for the player pilot. */
   payrollPerDay: number;
   /** Command skill training state. Active only when this pilot is a designated fleet commander. */
   commandSkills: CommanderSkillState;
@@ -595,6 +754,8 @@ export interface ModuleDefinition {
   /** Key → additive multiplier bonus applied while fitted. */
   effects: Record<string, number>;
   buildCost: Record<string, number>;
+  /** <summary>True for a module that is only ever found, never built or traded.</summary> */
+  unique?: boolean;
 }
 
 export interface HullDefinition {
@@ -629,6 +790,8 @@ export interface FleetState {
   tradeRoutes: TradeRoute[];
   /** Anomaly discoveries log (most recent first, capped at 50). */
   discoveries: DiscoveryEntry[];
+  /** <summary>What each finished scan of a system came to, most recent first. Missing until the first one.</summary> */
+  surveyReports?: SurveyReport[];
 }
 
 // ─── Structures ────────────────────────────────────────────────────────────
@@ -651,6 +814,14 @@ export interface StructuresState {
 export interface CorpState {
   name: string;
   foundedAt: number; // ms timestamp
+  /** <summary>A short line about the corporation, written by the player.</summary> */
+  motto?: string;
+  /** <summary>The corporation's main line of business; missing for one founded before focuses existed that has not picked one.</summary> */
+  focus?: FocusId;
+  /** <summary>Further lines of business it follows at the same time, in the order they were added.</summary> */
+  moreFocuses?: FocusId[];
+  /** <summary>True while a new game waits for the player to describe the corporation.</summary> */
+  awaitingFounding?: boolean;
 }
 
 /** @deprecated Use CorpState --- kept for save migration */
@@ -666,20 +837,9 @@ export interface GameSettings {
   masterVolume: number;
 }
 
-// ─── Unlocks ───────────────────────────────────────────────────────────────
-
-export type UnlockRequirementType = 'resource' | 'skill' | 'milestone';
-
-export interface UnlockRequirement {
-  type: UnlockRequirementType;
-  target: string;
-  value: number | string;
-}
-
 // ─── Global game state ─────────────────────────────────────────────────────
 
 export interface GameSystems {
-  skills: SkillsState;
   mining: MiningState;
   reprocessing: ReprocessingState;
   manufacturing: ManufacturingState;
@@ -699,12 +859,17 @@ export interface GameState {
   resources: Record<string, number>;
   systems: GameSystems;
   unlocks: Record<string, boolean>;
-  /** Aggregated multipliers computed from skills + structures. */
+  /** <summary>The licences the corporation bought; missing in saves from before there were licences.</summary> */
+  licences?: LicencesHeld;
+  /** The bonuses every corporation has, plus those of its skill trees. */
   modifiers: Record<string, number>;
   notifications: NotificationState;
-  tutorial: TutorialState;
   settings: GameSettings;
   galaxy: GalaxyState;
+  /** <summary>Ranks, contracts, charters and the rest of what the four paths open; missing until something has been counted.</summary> */
+  paths?: PathsState;
+  /** <summary>What was recorded about the corporation's past; missing until the first tick.</summary> */
+  history?: HistoryState;
 }
 
 // ─── Save / Offline ────────────────────────────────────────────────────────
@@ -719,13 +884,12 @@ export interface OfflineSummary {
   elapsedSeconds: number;
   resourcesGained: Record<string, number>;
   completedManufacturing: Record<string, number>;
-  skillsAdvanced: Array<{ skillId: string; fromLevel: number; toLevel: number }>;
   wasCapped: boolean;
   /** How many ore-hold hauls were triggered during offline simulation. */
   oreHoldFilled: number;
-  /** Net worth (ISK plus HQ stock at sale value) when the break began. */
+  /** Net worth (marks plus HQ stock at sale value) when the break began. */
   netWorthBefore?: number;
-  /** ISK held when the break began. */
+  /** marks held when the break began. */
   creditsBefore?: number;
 }
 

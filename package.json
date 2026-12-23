@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "sim": "node sim/run.mjs",
+    "trees": "node sim/trees.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -2,11 +2,31 @@ import { useState } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { useUiStore } from '@/stores/uiStore';
 import { formatCredits, formatResourceAmount } from '@/game/resources/resourceRegistry';
-import { isTutorialStepCurrent } from '@/game/progression/tutorialSequence';
-import { MARKET_GROUPS, selectInboundHauls, selectMarketListings, type MarketGroup, type MarketListing } from '@/game/selectors/market';
+import { isSaleStock, MARKET_GROUPS, selectInboundHauls, selectMarketListings, type MarketGroup, type MarketListing } from '@/game/selectors/market';
 import { resourceName } from '@/ui/features/industry/industryFormat';
 import { DetailSection, PillChoice, QuietNote, RosterRow, RosterRowButton } from '@/ui/features/fleets/rosterParts';
-import { ActionButton, NumberField, Switch, cx, formatCountdown } from '@/ui/primitives';
+import { ActionButton, GoodArt, NumberField, PlaceArt, Switch, formatCountdown } from '@/ui/primitives';
+import { tradingPostSystems } from '@/game/systems/factions/posts';
+import { getSystemById } from '@/game/galaxy/galaxy.gen';
+import { BuyLicenceButton } from '@/ui/features/licences/LicenceGate';
+import { calculateSellValue, newCorpBrokerFee } from '@/game/systems/market/market.logic';
+
+const RECEIPT_SHOWN_MS = 60_000;
+
+function SaleReceiptNote({ resourceId }: { resourceId: string }) {
+  const receipt = useUiStore(s => s.lastSale);
+  const line = receipt?.lines.find(entry => entry.resourceId === resourceId);
+  if (!receipt || !line || Date.now() - receipt.at > RECEIPT_SHOWN_MS) return null;
+  const drop = Math.round(-line.priceChange * 100);
+  return (
+    <p role="status" className="font-ui text-ui-xs text-ink-muted">
+      <span className="text-emerald-300">Sold {formatResourceAmount(line.units, 0)} for {formatCredits(line.isk)}.</span>{' '}
+      {drop >= 1
+        ? `The price here fell ${drop}% from your sale. It climbs back as the station works through the stock.`
+        : 'The price here barely moved.'}
+    </p>
+  );
+}
 
 type SellFilter = 'stocked' | MarketGroup | 'all';
 
@@ -24,15 +44,16 @@ function PriceTrend({ vsAverage }: { vsAverage: number }) {
   return <span className={percent > 0 ? 'text-emerald-300' : 'text-amber-300'}>{percent > 0 ? '+' : '−'}{Math.abs(percent)}% vs average</span>;
 }
 
-function SellDetail({ listing, tutorial }: { listing: MarketListing; tutorial: boolean }) {
+function SellDetail({ listing, at }: { listing: MarketListing; at: string | null }) {
   const sell = useGameStore(s => s.sellResource);
   const sellAll = useGameStore(s => s.sellAll);
   const toggleAuto = useGameStore(s => s.toggleAutoSell);
   const setKeep = useGameStore(s => s.setAutoSellThreshold);
   const [quantity, setQuantity] = useState('');
   const amount = Math.min(listing.stock, Math.max(0, Math.floor(Number(quantity) || 0)));
+  const quote = useGameStore(s => (amount > 0 ? calculateSellValue(s.state, listing.resourceId, amount, at ?? s.state.galaxy.currentSystemId) : 0));
   const doSell = () => {
-    if (amount > 0 && sell(listing.resourceId, amount)) setQuantity('');
+    if (amount > 0 && sell(listing.resourceId, amount, at ?? undefined)) setQuantity('');
   };
   return (
     <div className="flex flex-col gap-3 border-t border-surface-600/40 px-3.5 pb-4 pt-3">
@@ -47,16 +68,14 @@ function SellDetail({ listing, tutorial }: { listing: MarketListing; tutorial: b
           value={quantity}
           onChange={event => setQuantity(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter') doSell(); }}
-          data-tutorial-anchor={tutorial ? 'market-sell-input' : undefined}
-          className={cx('h-9 w-28 rounded-lg border border-surface-600 bg-surface-950 px-2.5 font-num text-ui-sm text-ink-strong focus:border-cyan-400 focus:outline-none', tutorial && 'tutorial-breathe relative z-[74]')}
+          className="h-9 w-28 rounded-lg border border-surface-600 bg-surface-950 px-2.5 font-num text-ui-sm text-ink-strong focus:border-cyan-400 focus:outline-none"
         />
-        <span data-tutorial-anchor={tutorial ? 'market-sell-button' : undefined} className={cx(tutorial && 'tutorial-breathe relative z-[74] rounded-lg')}>
-          <ActionButton tone="primary" disabled={amount <= 0} onClick={doSell}>
-            Sell{amount > 0 ? ` for ${formatCredits(amount * listing.unitPrice)}` : ''}
-          </ActionButton>
-        </span>
-        <ActionButton tone="ghost" disabled={listing.stock <= 0} onClick={() => sellAll(listing.resourceId)}>Sell all</ActionButton>
+        <ActionButton tone="solid" disabled={amount <= 0} onClick={doSell}>
+          Sell{amount > 0 ? ` for ${formatCredits(quote)}` : ''}
+        </ActionButton>
+        <ActionButton tone="tint" disabled={listing.stock <= 0} onClick={() => (at ? sell(listing.resourceId, listing.stock, at) : sellAll(listing.resourceId))}>Sell all</ActionButton>
       </div>
+      <SaleReceiptNote resourceId={listing.resourceId} />
       <div className="flex min-h-[40px] flex-wrap items-center gap-3 font-ui text-ui-sm">
         <span className="min-w-0 flex-1 text-ink">
           Auto-sell
@@ -70,6 +89,7 @@ function SellDetail({ listing, tutorial }: { listing: MarketListing; tutorial: b
         )}
         <Switch label={`Auto-sell ${resourceName(listing.resourceId)}`} checked={listing.autoSell} onChange={() => toggleAuto(listing.resourceId)} />
       </div>
+      {at && <p className="font-ui text-ui-2xs text-ink-subtle">Auto-sell always sells at HQ.</p>}
     </div>
   );
 }
@@ -79,8 +99,9 @@ function StockSummary({ listings }: { listings: MarketListing[] }) {
   const [confirming, setConfirming] = useState(false);
   const stocked = listings.filter(listing => listing.stock > 0);
   const total = stocked.reduce((sum, listing) => sum + listing.value, 0);
-  const best = [...stocked].sort((left, right) => right.vsAverage - left.vsAverage)[0];
-  const worst = [...stocked].sort((left, right) => left.vsAverage - right.vsAverage)[0];
+  const forSale = stocked.filter(listing => isSaleStock(useGameStore.getState().state, listing.group));
+  const best = [...forSale].sort((left, right) => right.vsAverage - left.vsAverage)[0];
+  const worst = [...forSale].sort((left, right) => left.vsAverage - right.vsAverage)[0];
 
   if (stocked.length === 0) {
     return <QuietNote>Nothing to sell yet. Ore and goods land here when haulers reach HQ.</QuietNote>;
@@ -92,33 +113,32 @@ function StockSummary({ listings }: { listings: MarketListing[] }) {
   };
 
   return (
-    <section aria-label="Stock at HQ" className="flex flex-col gap-2.5 rounded-xl border border-amber-200/25 bg-gradient-to-b from-amber-200/[0.07] to-transparent p-4">
-      <div className="flex items-baseline gap-3">
-        <span className="min-w-0 flex-1 font-ui text-ui-sm text-ink-muted">
-          At HQ: <span className="font-num text-ink">{stocked.length}</span> {stocked.length === 1 ? 'good' : 'goods'} worth
-        </span>
-        <span className="font-num text-ui-xl font-semibold text-amber-100">{formatCredits(total)}</span>
+    <section aria-label="Stock at HQ" className="overflow-hidden rounded-xl border border-cyan-400/40 bg-[#0a1322]">
+      <div className="fleet-stage h-[122px]">
+        <PlaceArt place="station" width={190} height={112} className="absolute right-4 top-[5px]" />
+        <div className="fleet-stage-shade" />
+        <div className="absolute inset-x-0 top-0 px-4 pt-3 font-ui">
+          <h3 className="font-num text-ui-2xl font-bold text-amber-100">{formatCredits(total)}</h3>
+          <p className="mt-0.5 text-ui-sm text-ink-muted"><span className="font-num text-ink">{stocked.length}</span> {stocked.length === 1 ? 'good' : 'goods'} at HQ</p>
+          {best && best.vsAverage >= GOOD_PRICE && <p className="mt-0.5 max-w-[58%] truncate text-ui-xs text-ink-muted">Best price: {resourceName(best.resourceId)} <PriceTrend vsAverage={best.vsAverage} /></p>}
+          {!(best && best.vsAverage >= GOOD_PRICE) && worst && worst.vsAverage <= -GOOD_PRICE && <p className="mt-0.5 max-w-[58%] truncate text-ui-xs text-ink-muted">Weakest price: {resourceName(worst.resourceId)} <PriceTrend vsAverage={worst.vsAverage} /></p>}
+        </div>
       </div>
-      <p className="font-ui text-ui-xs text-ink-muted">
-        {best && best.vsAverage >= GOOD_PRICE
-          ? `${resourceName(best.resourceId)} is ${Math.round(best.vsAverage * 100)}% above its average. A good time to sell it.`
-          : worst && worst.vsAverage <= -GOOD_PRICE
-            ? `${resourceName(worst.resourceId)} is ${Math.round(-worst.vsAverage * 100)}% below average. Holding it may pay more.`
-            : 'Prices here are close to average.'}
-      </p>
+      <div className="flex flex-col gap-2.5 px-4 pb-4 pt-3">
       {!confirming ? (
-        <ActionButton tone="secondary" className="self-start" onClick={() => setConfirming(true)}>Sell everything</ActionButton>
+        <ActionButton tone="solid" size="lg" className="self-start" onClick={() => setConfirming(true)}>Sell everything</ActionButton>
       ) : (
         <div className="flex flex-col gap-2 rounded-lg border border-amber-400/35 bg-amber-400/[0.05] p-3">
           <p className="font-ui text-ui-xs text-ink">
             Sell all {stocked.length} {stocked.length === 1 ? 'good' : 'goods'} for about {formatCredits(total)}? Minerals and parts your refinery and factory need are sold too.
           </p>
           <div className="flex gap-2">
-            <ActionButton size="sm" tone="primary" onClick={sellEverything}>Sell everything</ActionButton>
+            <ActionButton size="sm" tone="solid" onClick={sellEverything}>Sell everything</ActionButton>
             <ActionButton size="sm" tone="ghost" onClick={() => setConfirming(false)}>Keep it</ActionButton>
           </div>
         </div>
       )}
+      </div>
     </section>
   );
 }
@@ -150,28 +170,46 @@ export function SellView() {
   const state = useGameStore(s => s.state);
   const [filter, setFilter] = useState<SellFilter>('stocked');
   const [openId, setOpenId] = useState<string | null>(null);
-  const listings = selectMarketListings(state);
-  const tutorialActive = isTutorialStepCurrent(state, 'first-sale');
-  const tutorialId = tutorialActive ? [...listings].filter(listing => listing.stock > 0).sort((left, right) => right.stock - left.stock)[0]?.resourceId ?? null : null;
+  const [sellAt, setSellAt] = useState<string>('hq');
+  const postSystems = tradingPostSystems(state);
+  const at = sellAt !== 'hq' && postSystems.includes(sellAt) ? sellAt : null;
+  const listings = selectMarketListings(state, at ?? undefined);
+  const placeOptions = [
+    { value: 'hq', label: getSystemById(state.galaxy.seed, state.galaxy.currentSystemId).name },
+    ...postSystems.filter(id => id !== state.galaxy.currentSystemId).map(id => ({ value: id, label: state.systems.factions.outposts[id]?.name ?? id })),
+  ];
   const shown = listings.filter(listing => filter === 'all' ? true : filter === 'stocked' ? listing.stock > 0 || listing.autoSell : listing.group === filter);
   const autoCount = listings.filter(listing => listing.autoSell).length;
+  const brokerFee = newCorpBrokerFee(state);
 
   return (
     <div className="flex flex-col gap-5">
-      <StockSummary listings={listings} />
+      {brokerFee > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 font-ui text-ui-xs text-ink-muted">
+          <p>New corporations lose {Math.round(brokerFee * 100)}% of every sale to brokers. The Broker seat licence ends the fee.</p>
+          <BuyLicenceButton id="broker-seat" named />
+        </div>
+      )}
+      {placeOptions.length > 1 && (
+        <DetailSection title="Sell at">
+          <PillChoice label="Market to sell at" options={placeOptions} value={at ?? 'hq'} onChange={setSellAt} />
+          <p className="font-ui text-ui-xs text-ink-muted">Your Depots and Outposts have markets of their own. Selling there moves their prices, not HQ's.</p>
+        </DetailSection>
+      )}
+      {at ? null : <StockSummary listings={listings} />}
       <OnTheWay />
       <DetailSection title="Goods" trailing={autoCount > 0 ? `auto-sell on for ${autoCount}` : undefined}>
         <PillChoice label="Goods to show" options={FILTERS} value={filter} onChange={setFilter} />
         {shown.length === 0 && <QuietNote>Nothing here yet.</QuietNote>}
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-[7px]">
           {shown.map(listing => {
-            const expanded = openId === listing.resourceId || tutorialId === listing.resourceId;
+            const expanded = openId === listing.resourceId;
             return (
               <RosterRow key={listing.resourceId} expanded={expanded}>
-                <RosterRowButton expanded={expanded} onToggle={() => setOpenId(openId === listing.resourceId ? null : listing.resourceId)}>
+                <RosterRowButton expanded={expanded} onToggle={() => setOpenId(openId === listing.resourceId ? null : listing.resourceId)} art={<GoodArt resourceId={listing.resourceId} size={expanded ? 72 : 46} className={listing.stock > 0 || expanded ? undefined : 'opacity-55'} />}>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="flex items-baseline gap-2">
-                      <span className="truncate text-ui-sm font-semibold text-ink-strong">{resourceName(listing.resourceId)}</span>
+                      <span className="truncate text-ui-base font-semibold text-ink-strong">{resourceName(listing.resourceId)}</span>
                       {listing.autoSell && <span className="shrink-0 text-ui-2xs font-semibold text-emerald-300">auto</span>}
                     </span>
                     <span className="truncate text-ui-xs text-ink-muted">
@@ -183,7 +221,7 @@ export function SellView() {
                     <span className="font-num text-ui-2xs text-ink-subtle">{listing.stock > 0 ? formatCredits(listing.value) : '—'}</span>
                   </span>
                 </RosterRowButton>
-                {expanded && <SellDetail listing={listing} tutorial={tutorialId === listing.resourceId} />}
+                {expanded && <SellDetail listing={listing} at={at} />}
               </RosterRow>
             );
           })}

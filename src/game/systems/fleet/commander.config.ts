@@ -39,7 +39,7 @@ export const COMMANDER_SKILL_DEFINITIONS: Record<string, CommanderSkillDefinitio
   'combat-command': {
     id: 'combat-command',
     name: 'Combat Command',
-    description: 'Boosts fleet DPS and improves fleet survivability in combat engagements.',
+    description: 'Raises fleet firepower and improves fleet survivability in combat engagements.',
     effectPerLevel: [
       { key: 'fleet-dps',  value: 0.05 }, // +5% DPS per level → max +25%
       { key: 'fleet-tank', value: 0.03 }, // +3% tank per level → max +15%
@@ -71,7 +71,7 @@ export const COMMANDER_SKILL_DEFINITIONS: Record<string, CommanderSkillDefinitio
   'recon-command': {
     id: 'recon-command',
     name: 'Recon Command',
-    description: 'Amplifies fleet sensor arrays and reduces anomaly scan time.',
+    description: 'Amplifies fleet sensor arrays and makes signals quicker to scan.',
     effectPerLevel: [
       { key: 'scan-speed',         value: 0.10 }, // +10% scan strength per level → max +50%
       { key: 'signature-radius',   value: 0.08 }, // −8% effective sig radius per level → max −40%
@@ -83,13 +83,13 @@ export const COMMANDER_SKILL_DEFINITIONS: Record<string, CommanderSkillDefinitio
 /** Display labels for the bonus chips shown in the Fleet Commander UI. */
 export const COMMANDER_BONUS_LABELS: Record<string, string> = {
   'mining-yield':            '⛏ Mining Yield',
-  'fleet-dps':               '⚔ Fleet DPS',
-  'fleet-tank':              '🛡 Fleet Tank',
+  'fleet-dps':               '⚔ Firepower',
+  'fleet-tank':              '🛡 Toughness',
   'commander-cargo-capacity': '📦 Cargo Cap',
   'haul-speed':              '🚀 Haul Speed',
   'cargo-transfer-speed':    '📤 Cargo Transfer',
   'warp-speed':              '🌀 Warp Speed',
   'on-site-refining-yield':  '♻ On-Site Refining',
   'scan-speed':              '◉ Scan Speed',
-  'signature-radius':        '📡 Sig Reduction',
+  'signature-radius':        '📡 Easier signals',
 };

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useGameStore } from '@/stores/gameStore';
+import { cargoSkillsOf } from '@/game/systems/fleet/shipSkills';
 import type { FleetWing, GameState, PlayerFleet, ShipInstance, WingType } from '@/types/game.types';
 import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
 import { getCombinedCommanderBonus } from '@/game/systems/fleet/commander.logic';
@@ -10,23 +11,17 @@ import { formatResourceAmount } from '@/game/resources/resourceRegistry';
 import { describeWingActivity } from '@/ui/utils/fleetActivity';
 import { ACTIVITY_TONE_STATUS, useSystemName } from '@/ui/features/fleets/fleetsView';
 import { DetailSection, QuietNote, RosterRow, RosterRowButton, SelectField } from '@/ui/features/fleets/rosterParts';
-import { ActionButton, HullGlyph, Meter, StatusDot, formatCountdown, hullLabel } from '@/ui/primitives';
+import { WING_TYPES } from '@/ui/features/fleets/setup/fleetSetupData';
+import { ActionButton, HullArt, Meter, StatusDot, formatCountdown, hullLabel } from '@/ui/primitives';
 
-const WING_TYPES: ReadonlyArray<{ value: WingType; label: string; purpose: string }> = [
-  { value: 'mining', label: 'Mining', purpose: 'mines the belt the fleet is assigned to' },
-  { value: 'hauling', label: 'Hauling', purpose: 'carries ore home so miners keep working' },
-  { value: 'combat', label: 'Combat', purpose: 'fights hostiles and can escort haulers' },
-  { value: 'recon', label: 'Recon', purpose: 'scans systems and finds sites' },
-  { value: 'industrial', label: 'Industrial', purpose: 'refines and supports on site' },
-];
 
 const WING_LABEL: Record<WingType, string> = Object.fromEntries(WING_TYPES.map(type => [type.value, type.label])) as Record<WingType, string>;
 
 const POLICY_LABEL: Record<string, string> = {
   shortest: 'shortest route',
   safest: 'safest route',
-  'avoid-null': 'avoiding null-sec',
-  'avoid-low': 'high-sec only',
+  'avoid-null': 'avoiding Dark space',
+  'avoid-low': 'Lit lanes only',
 };
 
 function shipName(ship: ShipInstance): string {
@@ -67,7 +62,7 @@ function HaulingDetails({ fleet, wing, state }: { fleet: PlayerFleet; wing: Flee
   const dispatch = useGameStore(s => s.dispatchHaulingWingToHQ);
   const ships = state.systems.fleet.ships;
   const bonus = getCombinedCommanderBonus(state.systems.fleet.pilots, fleet, wing, 'commander-cargo-capacity');
-  const capacity = getWingCargoCapacity(wing, ships, bonus);
+  const capacity = getWingCargoCapacity(wing, ships, bonus, cargoSkillsOf(state));
   const used = getWingCargoUsed(wing);
   const escort = getEscortWing(fleet, wing);
   const escortActive = hasActiveEscortWing(fleet, wing);
@@ -111,7 +106,7 @@ function HaulingDetails({ fleet, wing, state }: { fleet: PlayerFleet; wing: Flee
   );
 }
 
-function WingDetail({ fleet, wing, state, focused }: { fleet: PlayerFleet; wing: FleetWing; state: GameState; focused: boolean }) {
+function WingDetail({ fleet, wing, state }: { fleet: PlayerFleet; wing: FleetWing; state: GameState }) {
   const designate = useGameStore(s => s.designateWingCommander);
   const assignShip = useGameStore(s => s.assignShipToWing);
   const deleteWing = useGameStore(s => s.deleteFleetWing);
@@ -125,7 +120,7 @@ function WingDetail({ fleet, wing, state, focused }: { fleet: PlayerFleet; wing:
   const unassigned = fleet.shipIds.map(id => ships[id]).filter((ship): ship is ShipInstance => !!ship && !inWing.has(ship.id));
 
   return (
-    <div className="flex flex-col gap-4 border-t border-surface-600/40 px-3.5 pb-4 pt-3" data-tutorial-anchor={focused ? 'fleet-wing-detail' : undefined}>
+    <div className="flex flex-col gap-4 border-t border-surface-600/40 px-3.5 pb-4 pt-3">
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 font-ui text-ui-xs text-ink-muted">A {WING_LABEL[wing.type].toLowerCase()} wing {WING_TYPES.find(type => type.value === wing.type)?.purpose}.</p>
         <WingName fleetId={fleet.id} wing={wing} />
@@ -138,7 +133,7 @@ function WingDetail({ fleet, wing, state, focused }: { fleet: PlayerFleet; wing:
             const hull = HULL_DEFINITIONS[ship.shipDefinitionId];
             return (
               <li key={ship.id} className="flex items-center gap-2.5 font-ui text-ui-sm">
-                {hull && <HullGlyph shipClass={hull.shipClass} status="active" size={30} />}
+                {hull && <HullArt shipClass={hull.shipClass} width={44} />}
                 <span className="min-w-0 flex-1 truncate text-ink-strong">{shipName(ship)}</span>
                 <SelectField
                   label={`Wing for ${shipName(ship)}`}
@@ -155,7 +150,7 @@ function WingDetail({ fleet, wing, state, focused }: { fleet: PlayerFleet; wing:
             const hull = HULL_DEFINITIONS[ship.shipDefinitionId];
             return (
               <li key={ship.id} className="flex items-center gap-2.5 font-ui text-ui-sm">
-                {hull && <HullGlyph shipClass={hull.shipClass} status="idle" size={30} />}
+                {hull && <HullArt shipClass={hull.shipClass} width={44} className="opacity-60" />}
                 <span className="min-w-0 flex-1 truncate text-ink-muted">{shipName(ship)} <span className="text-ui-2xs">· not in a wing</span></span>
                 <ActionButton size="sm" disabled={wing.isDispatched} onClick={() => assignShip(fleet.id, ship.id, wing.id)}>Add here</ActionButton>
               </li>
@@ -188,7 +183,7 @@ function WingDetail({ fleet, wing, state, focused }: { fleet: PlayerFleet; wing:
   );
 }
 
-function WingRow({ fleet, wing, state, expanded, focused, onToggle }: { fleet: PlayerFleet; wing: FleetWing; state: GameState; expanded: boolean; focused: boolean; onToggle: () => void }) {
+function WingRow({ fleet, wing, state, expanded, onToggle }: { fleet: PlayerFleet; wing: FleetWing; state: GameState; expanded: boolean; onToggle: () => void }) {
   const systemName = useSystemName();
   const activity = describeWingActivity(state, fleet, wing, systemName);
   const ships = state.systems.fleet.ships;
@@ -199,7 +194,7 @@ function WingRow({ fleet, wing, state, expanded, focused, onToggle }: { fleet: P
   return (
     <RosterRow expanded={expanded}>
       <RosterRowButton expanded={expanded} onToggle={onToggle}>
-        {firstHull ? <HullGlyph shipClass={firstHull.shipClass} status={ACTIVITY_TONE_STATUS[activity.tone]} size={34} label={hullLabel(firstHull.shipClass)} /> : <span className="w-[34px]" />}
+        {firstHull ? <HullArt shipClass={firstHull.shipClass} width={48} label={hullLabel(firstHull.shipClass)} /> : <span className="w-12" />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
             <span className="truncate text-ui-sm font-semibold text-ink-strong">{wing.name}</span>
@@ -213,7 +208,7 @@ function WingRow({ fleet, wing, state, expanded, focused, onToggle }: { fleet: P
           </span>
         </span>
       </RosterRowButton>
-      {expanded && <WingDetail fleet={fleet} wing={wing} state={state} focused={focused} />}
+      {expanded && <WingDetail fleet={fleet} wing={wing} state={state} />}
     </RosterRow>
   );
 }
@@ -265,7 +260,6 @@ export function FleetWingsView({ fleetId, focusWingId, selectedWingId, onSelecte
               wing={wing}
               state={state}
               expanded={selectedWingId === wing.id}
-              focused={focusWingId === wing.id}
               onToggle={() => onSelectedWingChange(selectedWingId === wing.id ? null : wing.id)}
             />
           ))}

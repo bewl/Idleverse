@@ -10,12 +10,12 @@
  */
 
 import type { GameState } from '@/types/game.types';
+import { treeValue } from '@/game/tree/effects';
 import type { StarSystem, WarpState } from '@/types/galaxy.types';
-import { systemDistance } from '@/game/galaxy/galaxy.gen';
+import { systemDistance, GALAXY_WIDTH_LY } from '@/game/galaxy/galaxy.gen';
 
-/** Base galaxy units per second. Galaxy is 200 LY wide → 1 unit = 200 LY.
- *  Base: 0.02 units/s ≈ 4 LY/s. Full cross-galaxy (~1.0 units) = ~50 seconds. */
-export const BASE_WARP_SPEED = 0.020;
+/** Base warp speed in galaxy units per second: 4 LY/s, whatever the galaxy's width. */
+export const BASE_WARP_SPEED = 4 / GALAXY_WIDTH_LY;
 
 /** Minimum warp time in seconds regardless of speed/distance (transition feel). */
 export const MIN_WARP_SECONDS = 6;
@@ -27,19 +27,24 @@ export function getWarpSpeedMultiplier(state: GameState): number {
   return 1 + (state.modifiers['warp-speed'] ?? 0);
 }
 
-/** <summary>Fleet freight speed in galaxy units per second: a 15 LY jump takes about 90 seconds before bonuses.</summary> */
-export const FLEET_WARP_SPEED = 0.00085;
+/** <summary>Fleet freight speed in galaxy units per second, set at 0.17 LY/s so a 15 LY jump takes about 90 seconds before bonuses, whatever the galaxy's width.</summary> */
+export const FLEET_WARP_SPEED = 0.17 / GALAXY_WIDTH_LY;
 
-/** <summary>Shortest time a fleet spends on one jump, covering alignment and docking.</summary> */
+/** <summary>Shortest time a fleet spends on one jump, covering alignment and docking, before skills.</summary> */
 export const FLEET_MIN_LEG_SECONDS = 45;
+
+/** <summary>Shortest time a fleet spends on one jump, with the corporation's skills.</summary> */
+export function fleetMinLegSeconds(state: GameState): number {
+  return FLEET_MIN_LEG_SECONDS * (1 - treeValue(state, 'align'));
+}
 
 /** <summary>Longest time a fleet spends on one jump.</summary> */
 export const FLEET_MAX_LEG_SECONDS = 300;
 
 /**
- * <summary>How long a fleet order takes to fly one jump. Fleets move freight, so they travel far slower than the corp's own ship.</summary>
+ * <summary>How long a fleet order takes to fly one jump. Fleets move freight, so they travel far slower than the corporation's own ship.</summary>
  * <param name="extraWarpSpeedMultiplier">The fleet's transit warp multiplier; 1 for no bonus.</param>
- * <returns>Seconds for the jump, between FLEET_MIN_LEG_SECONDS and FLEET_MAX_LEG_SECONDS.</returns>
+ * <returns>Seconds for the jump, between fleetMinLegSeconds and FLEET_MAX_LEG_SECONDS.</returns>
  */
 export function calcFleetLegDuration(
   state: GameState,
@@ -47,9 +52,10 @@ export function calcFleetLegDuration(
   to: StarSystem,
   extraWarpSpeedMultiplier = 1,
 ): number {
-  const speed = FLEET_WARP_SPEED * getWarpSpeedMultiplier(state) * extraWarpSpeedMultiplier;
+  const risky = to.security === 'highsec' ? 1 : 1 + treeValue(state, 'speedNull');
+  const speed = FLEET_WARP_SPEED * getWarpSpeedMultiplier(state) * extraWarpSpeedMultiplier * risky;
   const raw = systemDistance(from, to) / speed;
-  return Math.max(FLEET_MIN_LEG_SECONDS, Math.min(FLEET_MAX_LEG_SECONDS, raw));
+  return Math.max(fleetMinLegSeconds(state), Math.min(FLEET_MAX_LEG_SECONDS, raw));
 }
 
 /** Compute warp duration for a given pair of systems. */

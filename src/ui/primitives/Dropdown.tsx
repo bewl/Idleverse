@@ -254,7 +254,7 @@ export function Dropdown<T extends string>({
         });
         return run.group ? (
           <div key={headingId} role="group" aria-labelledby={headingId} className="py-0.5">
-            <div id={headingId} role="presentation" className="px-2.5 pb-0.5 pt-2 font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">{run.group}</div>
+            <div id={headingId} role="presentation" className="px-2.5 pb-0.5 pt-2 font-ui text-ui-xs font-semibold text-ink-muted">{run.group}</div>
             {rows}
           </div>
         ) : <div key={`ungrouped-${run.indexes[0]}`} role="presentation">{rows}</div>;

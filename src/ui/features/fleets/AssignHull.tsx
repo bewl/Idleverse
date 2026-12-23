@@ -1,3 +1,4 @@
+import { fleetSlots } from '@/game/paths/focuses';
 import { useState, type ReactNode } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import type { ShipInstance } from '@/types/game.types';
@@ -17,7 +18,7 @@ interface AssignHullProps {
  */
 export function AssignHull({ ship, children, buttonClassName, buttonTitle }: AssignHullProps) {
   const fleetsById = useGameStore(s => s.state.systems.fleet.fleets);
-  const maxFleets = useGameStore(s => s.state.systems.fleet.maxFleets);
+  const maxFleets = useGameStore(s => fleetSlots(s.state));
   const addToFleet = useGameStore(s => s.addShipToFleet);
   const assignToWing = useGameStore(s => s.assignShipToWing);
   const createFleet = useGameStore(s => s.createPlayerFleet);

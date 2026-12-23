@@ -177,7 +177,7 @@ class AudioManager {
   }
 
   private playVariant(key: string, variants: ToneVariant[]) {
-    if (variants.length === 0) return;
+    if (variants.length === 0 || !this.canPlay()) return;
     const variantIndex = this.chooseVariantIndex(key, variants.length);
     const variant = variants[variantIndex];
     if (this.shouldThrottle(key, variant.minIntervalMs)) return;
@@ -310,38 +310,6 @@ class AudioManager {
           { frequency: 354, filterFrequency: 962 },
           { frequency: 474, when: 0.071, filterFrequency: 1162 },
           { frequency: 594, when: 0.141, filterFrequency: 1362 },
-        ]),
-      },
-    ]);
-  }
-
-  playSkillAdvance(count: number) {
-    const emphasis = Math.min(0.008, count * 0.001);
-    const base: ToneStep[] = [
-      { frequency: 390, glideTo: 460, duration: 0.1, gain: 0.017 + emphasis, when: 0, type: 'sine', attack: 0.014, release: 0.13, filterFrequency: 1100 },
-      { frequency: 560, glideTo: 620, duration: 0.1, gain: 0.008 + emphasis * 0.5, when: 0.08, type: 'sine', attack: 0.014, release: 0.12, filterFrequency: 1300 },
-    ];
-
-    this.playVariant('skill-advance', [
-      {
-        minIntervalMs: 300,
-        detuneJitter: 1.1,
-        timingJitter: 0.0014,
-        filterJitter: 15,
-        gainScaleRange: [0.995, 1.006],
-        durationScaleRange: [0.998, 1.007],
-        steps: base,
-      },
-      {
-        minIntervalMs: 300,
-        detuneJitter: 1.2,
-        timingJitter: 0.0015,
-        filterJitter: 16,
-        gainScaleRange: [0.995, 1.006],
-        durationScaleRange: [0.998, 1.007],
-        steps: withTweaks(base, [
-          { frequency: 394, glideTo: 464, filterFrequency: 1110 },
-          { frequency: 564, glideTo: 624, when: 0.081, filterFrequency: 1310 },
         ]),
       },
     ]);

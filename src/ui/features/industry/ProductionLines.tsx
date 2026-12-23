@@ -1,52 +1,55 @@
+import { LicenceGate } from '@/ui/features/licences/LicenceGate';
 import { useState, type ReactNode } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { GameState, ReprocessingJob } from '@/types/game.types';
-import { BATCH_SIZE_BASE, BATCH_TIME_SECONDS, ORE_YIELD_TABLE } from '@/game/systems/reprocessing/reprocessing.config';
+import { BATCH_SIZE_BASE, ORE_YIELD_TABLE } from '@/game/systems/reprocessing/reprocessing.config';
 import { MANUFACTURING_RECIPES } from '@/game/systems/manufacturing/manufacturing.config';
-import { getManufacturingSpeedMultiplier } from '@/game/systems/manufacturing/manufacturing.logic';
+import { factoryLines, jobSecondsLeft, unitsMade } from '@/game/systems/manufacturing/manufacturing.logic';
+import { batchSeconds } from '@/game/tree/industrialistRules';
 import { getReprocessingYield } from '@/game/systems/reprocessing/reprocessing.logic';
 import { formatResourceAmount } from '@/game/resources/resourceRegistry';
 import { MANUFACTURING_QUEUE_LIMIT, formatIskPerHour, resourceName } from '@/ui/features/industry/industryFormat';
 import { rankManufacturingOptions, rankRefiningOptions, type ManufacturingOption, type RefiningOption } from '@/game/selectors/industry';
-import { DetailSection, QuietNote } from '@/ui/features/fleets/rosterParts';
-import { ActionButton, CloseIcon, IconButton, Meter, NumberField, Switch, cx, formatCountdown } from '@/ui/primitives';
+import { DetailSection, QuietNote, StageCard } from '@/ui/features/fleets/rosterParts';
+import { ActionButton, CloseIcon, GoodArt, IconButton, Meter, NumberField, Switch, cx, formatCountdown } from '@/ui/primitives';
 
-function initials(name: string): string {
-  const words = name.split(/\s+/).filter(Boolean);
-  return words.length > 1 ? `${words[0][0]}${words[1][0]}` : name.slice(0, 2);
-}
-
-function LineTile({ label, idle }: { label: string; idle: boolean }) {
+function JobRow({ goodId, title, sub, label, fraction, eta, children }: { goodId: string; title: string; sub: string; label: string; fraction: number; eta: string; children?: ReactNode }) {
   return (
-    <span
-      aria-hidden="true"
-      className={cx(
-        'flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border font-ui text-ui-sm font-bold',
-        idle ? 'border-amber-400/35 bg-amber-400/10 text-amber-200' : 'border-cyan-400/30 bg-cyan-400/10 text-cyan-200',
-      )}
-    >
-      {initials(label)}
-    </span>
-  );
-}
-
-function LineCard({ title, sub, label, fraction, eta, idle, children }: { title: string; sub: string; label: string; fraction: number; eta: string; idle: boolean; children?: ReactNode }) {
-  return (
-    <div className={cx('flex flex-col gap-2.5 rounded-xl border px-3.5 py-3', idle ? 'border-amber-400/40 bg-amber-400/[0.06]' : 'border-surface-600/60 bg-surface-900/45')}>
-      <div className="flex items-center gap-3.5">
-        <LineTile label={label} idle={idle} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <div className="flex items-baseline gap-2">
-            <span className="min-w-0 flex-1 truncate font-ui text-ui-sm font-semibold text-ink-strong">{title}</span>
-            <span className={cx('shrink-0 font-num text-ui-xs', idle ? 'text-amber-300' : 'text-ink')}>{eta}</span>
-          </div>
-          {!idle && <Meter value={fraction} label={`${title} progress`} />}
-          <span className="truncate font-ui text-ui-xs text-ink-muted">{sub}</span>
+    <div className="flex items-center gap-3 font-ui">
+      <GoodArt resourceId={goodId} size={52} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate text-ui-base font-semibold text-ink-strong">{title}</span>
+          <span className="shrink-0 font-num text-ui-sm text-ink-strong">{eta}</span>
         </div>
+        <Meter value={fraction} label={`${label} progress`} size="md" />
+        <span className="truncate text-ui-xs text-ink-muted">{sub}</span>
       </div>
       {children}
     </div>
+  );
+}
+
+function OptionRow({ goodId, name, pay, good, detail, children }: { goodId: string; name: string; pay: string; good: boolean; detail: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex min-h-[62px] items-center gap-3 rounded-xl bg-slate-400/[0.055] py-1.5 pl-2.5 pr-3 font-ui">
+      <GoodArt resourceId={goodId} size={44} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-ui-base font-semibold text-ink-strong">{name}</span>
+        <span className="truncate text-ui-xs text-ink-muted"><span className={cx('font-num', good ? 'text-emerald-300' : 'text-ink-subtle')}>{pay}</span> · {detail}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5">{children}</span>
+    </li>
+  );
+}
+
+function QueueRow({ goodId, children }: { goodId: string; children: ReactNode }) {
+  return (
+    <li className="flex min-h-[42px] items-center gap-2.5 rounded-lg bg-slate-400/[0.055] pl-2.5 pr-1.5 font-ui text-ui-sm">
+      <GoodArt resourceId={goodId} size={30} />
+      {children}
+    </li>
   );
 }
 
@@ -67,29 +70,30 @@ function groupRuns(queue: ReprocessingJob[]): RefineryRun[] {
   return runs;
 }
 
+function recipeGood(recipeId: string): string {
+  return Object.keys(MANUFACTURING_RECIPES[recipeId]?.outputs ?? {})[0] ?? '';
+}
+
 function yieldText(yieldPerBatch: Record<string, number>): string {
   return Object.entries(yieldPerBatch).map(([id, qty]) => `${qty} ${resourceName(id)}`).join(' + ');
 }
 
-function RefiningJobCard({ option, best }: { option: RefiningOption; best: boolean }) {
+function RefiningOptionRow({ option, best }: { option: RefiningOption; best: boolean }) {
   const queue = useGameStore(s => s.queueReprocessing);
   const worthIt = option.profitPerHour > 0;
   return (
-    <li className={cx('flex flex-col gap-2 rounded-xl border px-3.5 py-3', best ? 'border-cyan-400/40 bg-cyan-400/[0.06]' : 'border-surface-600/50 bg-surface-900/45')}>
-      <div className="flex items-baseline gap-2 font-ui">
-        <span className="min-w-0 flex-1 truncate text-ui-sm font-semibold text-ink-strong">{resourceName(option.oreId)}</span>
-        <span className={cx('font-num text-ui-sm', worthIt ? 'text-emerald-300' : 'text-ink-subtle')}>{worthIt ? formatIskPerHour(option.profitPerHour) : 'sells better as ore'}</span>
-      </div>
-      <p className="font-ui text-ui-xs text-ink-muted">
-        <span className="font-num">{formatResourceAmount(option.stock, 0)}</span> in stock, enough for {formatCountdown(option.secondsOfWork)} · each batch gives {yieldText(option.yieldPerBatch)}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <ActionButton size="sm" tone={best ? 'primary' : 'secondary'} onClick={() => queue(option.oreId, option.batches * BATCH_SIZE_BASE)}>
-          Refine all · {option.batches} {option.batches === 1 ? 'batch' : 'batches'}
-        </ActionButton>
-        {option.batches > 1 && <ActionButton size="sm" tone="ghost" onClick={() => queue(option.oreId, BATCH_SIZE_BASE)}>One batch</ActionButton>}
-      </div>
-    </li>
+    <OptionRow
+      goodId={option.oreId}
+      name={resourceName(option.oreId)}
+      pay={worthIt ? formatIskPerHour(option.profitPerHour) : 'sells better as ore'}
+      good={worthIt}
+      detail={<><span className="font-num">{formatResourceAmount(option.stock, 0)}</span> in stock · {formatCountdown(option.secondsOfWork)} · {yieldText(option.yieldPerBatch)} a batch</>}
+    >
+      {option.batches > 1 && <ActionButton tone="ghost" onClick={() => queue(option.oreId, BATCH_SIZE_BASE)}>One batch</ActionButton>}
+      <ActionButton tone={best ? 'solid' : 'tint'} onClick={() => queue(option.oreId, option.batches * BATCH_SIZE_BASE)}>
+        Refine {option.batches > 1 ? `all ${option.batches}` : 'it'}
+      </ActionButton>
+    </OptionRow>
   );
 }
 
@@ -103,7 +107,6 @@ function AutoRefine({ state }: { state: GameState }) {
   const armed = Object.values(autoTargets).filter(Boolean).length;
   return (
     <DetailSection title="Keep refining" trailing={armed > 0 ? `${armed} on` : undefined}>
-      <p className="font-ui text-ui-xs text-ink-muted">Switch an ore on and the refinery queues it by itself whenever you hold more than the amount you keep.</p>
       {ores.length === 0 ? (
         choosing ? <QuietNote>No ore in stock yet.</QuietNote> : null
       ) : (
@@ -111,7 +114,8 @@ function AutoRefine({ state }: { state: GameState }) {
           {ores.map(oreId => {
             const on = !!autoTargets[oreId];
             return (
-              <li key={oreId} className="flex min-h-[40px] items-center gap-3 font-ui text-ui-sm">
+              <li key={oreId} className="flex min-h-[42px] items-center gap-3 rounded-lg bg-slate-400/[0.055] pl-2.5 pr-3 font-ui text-ui-sm">
+                <GoodArt resourceId={oreId} size={30} />
                 <span className="min-w-0 flex-1 truncate text-ink-strong">
                   {resourceName(oreId)} <span className="font-num text-ui-xs text-ink-subtle">{formatResourceAmount(state.resources[oreId] ?? 0, 0)}</span>
                 </span>
@@ -128,7 +132,7 @@ function AutoRefine({ state }: { state: GameState }) {
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        <ActionButton size="sm" tone="ghost" onClick={() => setChoosing(previous => !previous)}>{choosing ? 'Done' : 'Choose ores'}</ActionButton>
+        <ActionButton size="sm" tone="quiet" onClick={() => setChoosing(previous => !previous)}>{choosing ? 'Done' : 'Choose ores'}</ActionButton>
         {choosing && (
           <ActionButton size="sm" tone="ghost" onClick={() => setShowAll(previous => !previous)}>{showAll ? 'Only ores in stock' : 'Show every ore'}</ActionButton>
         )}
@@ -138,8 +142,8 @@ function AutoRefine({ state }: { state: GameState }) {
 }
 
 function Refinery({ state }: { state: GameState }) {
-  const navigate = useUiStore(s => s.navigate);
   const cancel = useGameStore(s => s.cancelReprocessingJob);
+  const navigate = useUiStore(s => s.navigate);
   const [adding, setAdding] = useState(false);
   const unlocked = !!state.unlocks['system-reprocessing'];
   const hasHq = !!state.systems.factions.homeStationId && !!state.systems.factions.homeStationSystemId;
@@ -148,168 +152,175 @@ function Refinery({ state }: { state: GameState }) {
 
   if (!unlocked) {
     return (
-      <DetailSection title="Refinery">
-        <QuietNote>Refining turns ore into minerals. It unlocks with the Reprocessing skill.</QuietNote>
-        <ActionButton size="sm" className="self-start" onClick={() => navigate('skills')}>Open skills</ActionButton>
-      </DetailSection>
+      <LicenceGate id="refinery">Refining turns ore into minerals.</LicenceGate>
     );
   }
   if (!hasHq) {
     return (
-      <DetailSection title="Refinery">
-        <QuietNote tone="warn">Pick a home station first. The refinery works at your HQ.</QuietNote>
-      </DetailSection>
+      <StageCard place="refinery" title="Refinery" status="Pick a home station first" tone="pending" />
     );
   }
 
   const runs = groupRuns(queue);
+  const batchTime = batchSeconds(state);
   const head = queue[0];
-  const totalSeconds = head ? queue.length * BATCH_TIME_SECONDS - head.progress : 0;
+  const totalSeconds = head ? queue.length * batchTime - head.progress : 0;
   const cancelRun = (run: RefineryRun, keepFirst: boolean) => {
     const from = keepFirst ? run.start + 1 : run.start;
     for (let index = run.start + run.count - 1; index >= Math.max(1, from); index -= 1) cancel(index);
   };
 
   return (
-    <DetailSection title="Refinery" trailing={head ? `${queue.length} ${queue.length === 1 ? 'batch' : 'batches'} · done in ${formatCountdown(totalSeconds)}` : undefined}>
-      {head && runs[0] ? (
-        <LineCard
-          title={`${resourceName(head.oreId)} into minerals`}
+    <div className="flex flex-col gap-4">
+      <StageCard
+        place="refinery"
+        title="Refinery"
+        tone={head ? 'active' : 'pending'}
+        status={head ? `Refining ${resourceName(head.oreId)}` : options.length > 0 ? 'Idle' : 'Idle · no ore in stock'}
+        trailing={head ? `${queue.length} ${queue.length === 1 ? 'batch' : 'batches'} · done in ${formatCountdown(totalSeconds)}` : undefined}
+      >
+      {head && runs[0] && (
+        <JobRow
+          goodId={head.oreId}
+          title={resourceName(head.oreId)}
           sub={`${runs[0].count > 1 ? `${runs[0].count} batches` : 'Last batch'}${runs[0].auto ? ' · kept refining' : ''} · ${yieldText(getReprocessingYield(state, head.oreId, head.amount)) || 'minerals'} each`}
           label={resourceName(head.oreId)}
-          fraction={head.progress / BATCH_TIME_SECONDS}
-          eta={formatCountdown(runs[0].count * BATCH_TIME_SECONDS - head.progress)}
-          idle={false}
-        >
-          {runs[0].count > 1 && !runs[0].auto && (
-            <ActionButton size="sm" tone="ghost" className="self-start" onClick={() => cancelRun(runs[0], true)}>Stop after this batch</ActionButton>
-          )}
-        </LineCard>
-      ) : (
-        <LineCard title="Refinery is idle" sub={options.length > 0 ? 'Pick a job below' : 'No ore to refine. Mine or buy some first.'} label="Refinery" fraction={0} eta="idle" idle />
+          fraction={head.progress / batchTime}
+          eta={formatCountdown(runs[0].count * batchTime - head.progress)}
+        />
       )}
 
       {runs.length > 1 && (
         <ol className="flex flex-col gap-1">
           {runs.slice(1).map(run => (
-            <li key={`${run.oreId}-${run.start}`} className="flex items-center gap-2.5 rounded-lg border border-surface-600/50 px-3 py-1.5 font-ui text-ui-sm">
+            <QueueRow key={`${run.oreId}-${run.start}`} goodId={run.oreId}>
               <span className="min-w-0 flex-1 truncate text-ink">{resourceName(run.oreId)} · <span className="font-num">{run.count}</span> {run.count === 1 ? 'batch' : 'batches'}{run.auto ? ' · auto' : ''}</span>
-              <span className="font-num text-ui-xs text-ink-muted">starts in {formatCountdown(run.start * BATCH_TIME_SECONDS - (head?.progress ?? 0))}</span>
+              <span className="font-num text-ui-xs text-ink-muted">starts in {formatCountdown(run.start * batchTime - (head?.progress ?? 0))}</span>
               <IconButton label={`Cancel ${resourceName(run.oreId)}`} onClick={() => cancelRun(run, false)}>
                 <CloseIcon />
               </IconButton>
-            </li>
+            </QueueRow>
           ))}
         </ol>
       )}
 
       {options.length > 0 && (!head || adding) && (
-        <div className="flex flex-col gap-2 pt-1">
-          <div className="flex items-baseline gap-2">
-            <h4 className="font-ui text-ui-sm font-semibold text-ink-strong">Best jobs right now</h4>
-            <span className="font-ui text-ui-2xs text-ink-subtle">by profit per hour, with what you have in stock</span>
-          </div>
-          <ul className="flex flex-col gap-2">
-            {options.slice(0, 3).map((option, index) => <RefiningJobCard key={option.oreId} option={option} best={index === 0 && option.profitPerHour > 0} />)}
-          </ul>
+        <ul aria-label="Best refining jobs right now" className="flex flex-col gap-[7px]">
+          {options.slice(0, 3).map((option, index) => <RefiningOptionRow key={option.oreId} option={option} best={index === 0 && option.profitPerHour > 0} />)}
+        </ul>
+      )}
+      {!head && options.length === 0 && (
+        <div className="flex flex-wrap gap-2">
+          {state.unlocks['system-mining'] && <ActionButton tone="tint" onClick={() => navigate('mining')}>Open Mining</ActionButton>}
+          {state.unlocks['system-market'] && <ActionButton tone="quiet" onClick={() => navigate('market', { entityType: 'resource', entityId: '', panelSection: 'buy' })}>Buy ore</ActionButton>}
         </div>
       )}
-      {head && options.length > 0 && (
-        <ActionButton size="sm" tone="ghost" className="self-start" onClick={() => setAdding(previous => !previous)}>
-          {adding ? 'Hide jobs' : 'Queue more ore'}
-        </ActionButton>
+      {head && (
+        <div className="flex flex-wrap gap-2">
+          {options.length > 0 && <ActionButton tone={adding ? 'quiet' : 'tint'} onClick={() => setAdding(previous => !previous)}>{adding ? 'Hide jobs' : 'Queue more ore'}</ActionButton>}
+          {runs[0].count > 1 && !runs[0].auto && <ActionButton tone="ghost" onClick={() => cancelRun(runs[0], true)}>Stop after this batch</ActionButton>}
+        </div>
       )}
+      </StageCard>
       <AutoRefine state={state} />
-    </DetailSection>
+    </div>
   );
 }
 
-function FactoryJobCard({ option, best, queueFull }: { option: ManufacturingOption; best: boolean; queueFull: boolean }) {
+function FactoryOptionRow({ option, best, queueFull }: { option: ManufacturingOption; best: boolean; queueFull: boolean }) {
   const queue = useGameStore(s => s.queueManufacturing);
   const runs = Math.min(option.maxRuns, MANUFACTURING_QUEUE_LIMIT);
+  const pays = option.profitPerHour !== null && option.profitPerHour > 0;
   return (
-    <li className={cx('flex flex-col gap-2 rounded-xl border px-3.5 py-3', best ? 'border-cyan-400/40 bg-cyan-400/[0.06]' : 'border-surface-600/50 bg-surface-900/45')}>
-      <div className="flex items-baseline gap-2 font-ui">
-        <span className="min-w-0 flex-1 truncate text-ui-sm font-semibold text-ink-strong">{option.name}</span>
-        <span className={cx('font-num text-ui-sm', option.profitPerHour !== null && option.profitPerHour > 0 ? 'text-emerald-300' : 'text-ink-subtle')}>
-          {option.profitPerHour === null ? 'for your own use' : option.profitPerHour > 0 ? formatIskPerHour(option.profitPerHour) : 'costs more than it sells for'}
-        </span>
-      </div>
-      <p className="font-ui text-ui-xs text-ink-muted">
-        {formatCountdown(option.secondsPerRun)} each · materials for <span className="font-num">{option.maxRuns}</span>
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <ActionButton size="sm" tone={best ? 'primary' : 'secondary'} disabled={queueFull} onClick={() => queue(option.recipeId, 1)}>Make one</ActionButton>
-        {runs > 1 && <ActionButton size="sm" tone="ghost" disabled={queueFull} onClick={() => queue(option.recipeId, runs)}>Make {runs} · {formatCountdown(option.secondsPerRun * runs)}</ActionButton>}
-      </div>
-    </li>
+    <OptionRow
+      goodId={recipeGood(option.recipeId)}
+      name={option.name}
+      pay={option.profitPerHour === null ? 'for your own use' : pays ? formatIskPerHour(option.profitPerHour) : 'costs more than it sells for'}
+      good={pays}
+      detail={<>{formatCountdown(option.secondsPerRun)} each · materials for <span className="font-num">{option.maxRuns}</span></>}
+    >
+      {runs > 1 && <ActionButton tone="ghost" disabled={queueFull} onClick={() => queue(option.recipeId, runs)}>Make {runs}</ActionButton>}
+      <ActionButton tone={best ? 'solid' : 'tint'} disabled={queueFull} onClick={() => queue(option.recipeId, 1)}>Make one</ActionButton>
+    </OptionRow>
   );
 }
 
 function Factory({ state, onOpenRecipes }: { state: GameState; onOpenRecipes: () => void }) {
-  const navigate = useUiStore(s => s.navigate);
   const cancel = useGameStore(s => s.cancelManufacturingJob);
   const prioritize = useGameStore(s => s.prioritizeManufacturingJob);
   const [adding, setAdding] = useState(false);
   const unlocked = !!state.unlocks['system-manufacturing'];
   const hasHq = !!state.systems.factions.homeStationId && !!state.systems.factions.homeStationSystemId;
   const queue = state.systems.manufacturing.queue;
-  const speed = getManufacturingSpeedMultiplier(state);
+  const lines = factoryLines(state);
 
   if (!unlocked) {
     return (
-      <DetailSection title="Factory">
-        <QuietNote>The factory builds parts, modules and hulls from minerals. It unlocks with the Industry skill.</QuietNote>
-        <ActionButton size="sm" className="self-start" onClick={() => navigate('skills')}>Open skills</ActionButton>
-      </DetailSection>
+      <LicenceGate id="factory">The factory builds parts, modules and hulls from minerals.</LicenceGate>
     );
   }
   if (!hasHq) {
     return (
-      <DetailSection title="Factory">
-        <QuietNote tone="warn">Pick a home station first. The factory works at your HQ.</QuietNote>
-      </DetailSection>
+      <StageCard place="factory" title="Factory" status="Pick a home station first" tone="pending" />
     );
   }
 
   const options = rankManufacturingOptions(state);
   const queueFull = queue.length >= MANUFACTURING_QUEUE_LIMIT;
-  const jobSeconds = queue.map(job => ((MANUFACTURING_RECIPES[job.recipeId]?.timeCost ?? 0) * job.quantity - job.progress) / speed);
+  const running = queue.slice(0, lines.length);
+  const secondsLeft = queue.map((job, index) => jobSecondsLeft(state, job, (lines[index] ?? lines[0]).speed));
   const head = queue[0];
-  const headRecipe = head ? MANUFACTURING_RECIPES[head.recipeId] : null;
-  const total = jobSeconds.reduce((sum, seconds) => sum + Math.max(0, seconds), 0);
+  const free = running.map((_, index) => secondsLeft[index]);
+  const startsAt = queue.map((_, index) => {
+    if (index < running.length) return 0;
+    const line = free.indexOf(Math.min(...free));
+    const at = free[line];
+    free[line] += secondsLeft[index];
+    return at;
+  });
+  const total = Math.max(0, ...free);
 
   return (
-    <DetailSection title="Factory" trailing={head ? `${queue.length} ${queue.length === 1 ? 'job' : 'jobs'} · done in ${formatCountdown(total)}` : undefined}>
-      {head && headRecipe ? (
-        <LineCard
-          title={`${headRecipe.name}${head.quantity > 1 ? ` × ${head.quantity}` : ''}`}
-          sub={`${Math.min(head.quantity, Math.floor(head.progress / headRecipe.timeCost))} of ${head.quantity} done${head.blueprintId ? ' · from a blueprint copy' : ''}`}
-          label={headRecipe.name}
-          fraction={head.progress / (headRecipe.timeCost * head.quantity)}
-          eta={formatCountdown(Math.max(0, jobSeconds[0]))}
-          idle={false}
-        >
-          <ActionButton size="sm" tone="ghost" className="self-start" onClick={() => cancel(0)}>Cancel job</ActionButton>
-        </LineCard>
-      ) : (
-        <LineCard title="Factory is idle" sub={options.length > 0 ? 'Pick a job below' : 'Not enough materials for any recipe.'} label="Factory" fraction={0} eta="idle" idle />
-      )}
+    <StageCard
+      place="factory"
+      title="Factory"
+      tone={head ? 'active' : 'pending'}
+      status={head ? `${running.length} of ${lines.length} ${lines.length === 1 ? 'line' : 'lines'} working` : options.length > 0 ? 'Idle' : 'Idle · no materials for a recipe'}
+      trailing={head ? `${queue.length} ${queue.length === 1 ? 'job' : 'jobs'} · done in ${formatCountdown(total)}` : undefined}
+    >
+      {running.map((job, index) => {
+        const recipe = MANUFACTURING_RECIPES[job.recipeId];
+        const units = unitsMade(job.recipeId, job.quantity);
+        return recipe && (
+          <JobRow
+            key={`${job.recipeId}-${index}`}
+            goodId={recipeGood(job.recipeId)}
+            title={`${recipe.name}${units > 1 ? ` × ${units}` : ''}`}
+            sub={`${unitsMade(job.recipeId, Math.min(job.quantity, Math.floor(job.progress / recipe.timeCost)))} of ${units} done${job.blueprintId ? ' · from a blueprint copy' : ''}${index > 0 ? lines[index].systemId === lines[0].systemId ? ' · second line at HQ' : ' · Outpost line' : ''}`}
+            label={recipe.name}
+            fraction={job.progress / (recipe.timeCost * job.quantity)}
+            eta={formatCountdown(secondsLeft[index])}
+          >
+            <IconButton label={`Cancel ${recipe.name}`} onClick={() => cancel(index)}>
+              <CloseIcon />
+            </IconButton>
+          </JobRow>
+        );
+      })}
 
-      {queue.length > 1 && (
+      {queue.length > lines.length && (
         <ol className="flex flex-col gap-1">
-          {queue.slice(1).map((job, offset) => {
-            const index = offset + 1;
-            const startsIn = jobSeconds.slice(0, index).reduce((sum, seconds) => sum + Math.max(0, seconds), 0);
+          {queue.slice(lines.length).map((job, offset) => {
+            const index = offset + lines.length;
             return (
-              <li key={`${job.recipeId}-${index}`} className="flex items-center gap-2 rounded-lg border border-surface-600/50 px-3 py-1.5 font-ui text-ui-sm">
-                <span className="min-w-0 flex-1 truncate text-ink">{MANUFACTURING_RECIPES[job.recipeId]?.name ?? job.recipeId} × <span className="font-num">{job.quantity}</span></span>
-                <span className="font-num text-ui-xs text-ink-muted">in {formatCountdown(startsIn)}</span>
+              <QueueRow key={`${job.recipeId}-${index}`} goodId={recipeGood(job.recipeId)}>
+                <span className="min-w-0 flex-1 truncate text-ink">{MANUFACTURING_RECIPES[job.recipeId]?.name ?? job.recipeId} × <span className="font-num">{unitsMade(job.recipeId, job.quantity)}</span></span>
+                <span className="font-num text-ui-xs text-ink-muted">in {formatCountdown(startsAt[index])}</span>
                 <ActionButton size="sm" tone="ghost" onClick={() => prioritize(index)}>Do next</ActionButton>
                 <IconButton label={`Cancel ${MANUFACTURING_RECIPES[job.recipeId]?.name ?? job.recipeId}`} onClick={() => cancel(index)}>
                   <CloseIcon />
                 </IconButton>
-              </li>
+              </QueueRow>
             );
           })}
         </ol>
@@ -317,23 +328,17 @@ function Factory({ state, onOpenRecipes }: { state: GameState; onOpenRecipes: ()
       {queueFull && <p className="font-ui text-ui-xs text-amber-300">The queue is full ({MANUFACTURING_QUEUE_LIMIT} jobs).</p>}
 
       {options.length > 0 && (!head || adding) && (
-        <div className="flex flex-col gap-2 pt-1">
-          <div className="flex items-baseline gap-2">
-            <h4 className="font-ui text-ui-sm font-semibold text-ink-strong">Best jobs right now</h4>
-            <span className="font-ui text-ui-2xs text-ink-subtle">by profit per hour, with materials in stock</span>
-          </div>
-          <ul className="flex flex-col gap-2">
-            {options.slice(0, 3).map((option, index) => <FactoryJobCard key={option.recipeId} option={option} best={index === 0 && (option.profitPerHour ?? 0) > 0} queueFull={queueFull} />)}
-          </ul>
-        </div>
+        <ul aria-label="Best factory jobs right now" className="flex flex-col gap-[7px]">
+          {options.slice(0, 3).map((option, index) => <FactoryOptionRow key={option.recipeId} option={option} best={index === 0 && (option.profitPerHour ?? 0) > 0} queueFull={queueFull} />)}
+        </ul>
       )}
       <div className="flex flex-wrap gap-2">
         {head && options.length > 0 && (
-          <ActionButton size="sm" tone="ghost" onClick={() => setAdding(previous => !previous)}>{adding ? 'Hide jobs' : 'Queue more'}</ActionButton>
+          <ActionButton tone={adding ? 'quiet' : 'tint'} onClick={() => setAdding(previous => !previous)}>{adding ? 'Hide jobs' : 'Queue more'}</ActionButton>
         )}
-        <ActionButton size="sm" tone="ghost" onClick={onOpenRecipes}>All recipes</ActionButton>
+        <ActionButton tone="quiet" onClick={onOpenRecipes}>All recipes</ActionButton>
       </div>
-    </DetailSection>
+    </StageCard>
   );
 }
 
@@ -341,7 +346,7 @@ function Factory({ state, onOpenRecipes }: { state: GameState; onOpenRecipes: ()
 export function ProductionLines({ onOpenRecipes }: { onOpenRecipes: () => void }) {
   const state = useGameStore(s => s.state);
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <Refinery state={state} />
       <Factory state={state} onOpenRecipes={onOpenRecipes} />
     </div>

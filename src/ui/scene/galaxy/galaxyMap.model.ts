@@ -1,15 +1,19 @@
 
-import { systemDistance, sectorId, systemSector } from '@/game/galaxy/galaxy.gen';
+import { SPACE_NAME } from '@/game/words';
+import { GALAXY_WIDTH_LY, systemDistance, sectorId, systemSector } from '@/game/galaxy/galaxy.gen';
 import { unitsToLy } from '@/game/galaxy/route.logic';
 import type { StarSystem } from '@/types/galaxy.types';
 import type { StarType, SystemSecurity } from '@/types/galaxy.types';
 import type { FleetActivity } from '@/types/game.types';
+import { mulberry32 } from '@/game/utils/prng';
+import type { MarketEventKind } from '@/game/systems/market/marketEvents';
 
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 export const DEFAULT_JUMP_RANGE_LY = 15;
-export const Z_SLICE_HALF_THICKNESS = 0.12;   // ±12% = 24% Z-depth window
+/** <summary>The longest jump range the map's range sliders allow, in light-years. Longer ranges draw too many jump lines to stay smooth.</summary> */
+export const MAX_JUMP_RANGE_LY = 45;
 export const ISO_SCALE   = 200;               // isometric pixels per galaxy unit
 export const ELEV_SCALE  = 80;               // screen px per Z unit
 export const SECTOR_SVG_W = 800;
@@ -29,6 +33,14 @@ export interface MapFilters {
   onlyWithBelts: boolean;
   hasNullOres: boolean;
   showLabels: boolean;
+  /** <summary>Show region names and the places where restricted borders can be crossed.</summary> */
+  showRegions: boolean;
+  /** <summary>Show each region's territory as a faint fill with an edge, brightened under the pointer.</summary> */
+  showTerritories: boolean;
+  showJumpLines: boolean;
+  showMarketEvents: boolean;
+  /** <summary>Whether NPC convoys are drawn flying between markets and into market events.</summary> */
+  showConvoys: boolean;
   showOperations: boolean;
   onlyOperations: boolean;
 }
@@ -43,6 +55,13 @@ export interface ActiveRoute {
   legSecurity: SystemSecurity[];
   /** Ordered list of sector coords the route passes through. */
   sectorPath: Array<{ gx: number; gy: number }>;
+}
+
+/** <summary>A dashed line on the map from the place that can answer a market event to the event's centre, or from the event to the nearest buyer for a glut.</summary> */
+export interface MarketEventLinkLine {
+  fromId: string;
+  toId: string;
+  kind: MarketEventKind;
 }
 
 export interface HoverPreview {
@@ -68,7 +87,7 @@ export const ARCHETYPE_META: Record<SectorArchetype, { label: string; icon: stri
   core:          { label: 'Core',      icon: '◈', color: '#38bdf8' },
   border:        { label: 'Border',    icon: '◇', color: '#94a3b8' },
   frontier:      { label: 'Frontier',  icon: '·', color: '#4a5568' },
-  'null-zone':   { label: 'Null Zone', icon: '▲', color: '#f87171' },
+  'null-zone':   { label: 'Dark space', icon: '▲', color: '#f87171' },
   'mining-hub':  { label: 'Mining',    icon: '⬡', color: '#fb923c' },
   expanse:       { label: 'Expanse',   icon: '·', color: '#1e293b' },
 };
@@ -112,9 +131,7 @@ export function secColor(s: SystemSecurity | string) {
 }
 
 export function secLabel(s: SystemSecurity | string) {
-  if (s === 'highsec') return 'High-Sec';
-  if (s === 'lowsec')  return 'Low-Sec';
-  return 'Null-Sec';
+  return SPACE_NAME[s as SystemSecurity] ?? SPACE_NAME.nullsec;
 }
 
 export function starTypeGlyph(t: StarType) {
@@ -152,7 +169,7 @@ export function isoProject(nx: number, ny: number, nz: number) {
   return { sx, sy, fy };
 }
 
-/** Build the filter-test function for a system given the current filters. */
+/** <summary>Builds the test for which systems the map shows under the current filters. Uncharted systems are never matched by name or by what they contain, since the player does not know those yet.</summary> */
 export function makeSystemFilter(
   filters: MapFilters,
   searchQuery: string,
@@ -161,16 +178,17 @@ export function makeSystemFilter(
 ) {
   const q = searchQuery.trim().toLowerCase();
   return (sys: StarSystem): boolean => {
-    if (!filters.highsec && sys.security === 'highsec') return false;
-    if (!filters.lowsec  && sys.security === 'lowsec')  return false;
-    if (!filters.nullsec && sys.security === 'nullsec') return false;
-    if (filters.onlyVisited && !visitedSystems[sys.id]) return false;
+    const charted = !!visitedSystems[sys.id];
+    if (charted && !filters.highsec && sys.security === 'highsec') return false;
+    if (charted && !filters.lowsec  && sys.security === 'lowsec')  return false;
+    if (charted && !filters.nullsec && sys.security === 'nullsec') return false;
+    if (filters.onlyVisited && !charted) return false;
     if (filters.onlyOperations && operationSystems && !operationSystems.has(sys.id)) return false;
-    if (filters.onlyWithBelts && !sys.bodies.some(b => b.type === 'asteroid-belt')) return false;
-    if (filters.hasNullOres && !sys.bodies.some(b =>
+    if (filters.onlyWithBelts && !(charted && sys.bodies.some(b => b.type === 'asteroid-belt'))) return false;
+    if (filters.hasNullOres && !(charted && sys.bodies.some(b =>
       b.beltIds.some(id => id === 'belt-arkonite' || id === 'belt-crokitite'),
-    )) return false;
-    if (q && !sys.name.toLowerCase().includes(q)) return false;
+    ))) return false;
+    if (q && !(charted && sys.name.toLowerCase().includes(q))) return false;
     return true;
   };
 }
@@ -218,8 +236,13 @@ export function buildActiveRouteFromPath(systemById: Map<string, StarSystem>, pa
 
 // ─── Scale Bar ────────────────────────────────────────────────────────────────
 
-export const G3_XZ = 200;   // galaxy plane full extent (LY)
-export const G3_Y  = 50;    // galactic disc thickness  (LY)
+export const G3_XZ = GALAXY_WIDTH_LY;
+/** <summary>Light-years spanned by the full height range of the galaxy disc.</summary> */
+export const G3_Y  = 100;
+
+
+/** <summary>Camera distance at which the whole galaxy just fits on screen from any tilt, looking straight down included, with a little margin for the side panels.</summary> */
+export const GALAXY_FIT_DIST = Math.round(G3_XZ * 1.42);
 
 /** Per-type glow colour */
 export const STAR_COL: Record<string, string> = {
@@ -230,46 +253,190 @@ export const STAR_COL: Record<string, string> = {
 
 export interface BgStar3D { wx: number; wy: number; wz: number; r: number; a: number; ci: number; }
 
-/** 3 500 procedural galaxy-disc stars — purely visual, not interactive */
-export const BG_STARS_3D = ((): BgStar3D[] => {
-  const COLS = [
-    '#9bb0ff','#aabfff','#cad7ff','#f8f7ff',
-    '#ffffff','#ffffff','#ffffff','#fffce8','#ffd2a1','#ffb071',
-  ];
-  const out: BgStar3D[] = [];
-  for (let i = 0; i < 3500; i++) {
-    const h1 = ((i * 1664525  + 1013904223) ^ (i * 0x9e3779b9)) >>> 0;
-    const h2 = ((h1 * 22695477 + 1)         ^ (i * 0x6c62272e)) >>> 0;
-    const h3 = ((h2 * 0x12345678 + i)       ^ (h1 * 0x87654321)) >>> 0;
-    // Exponential radial distribution — dense galactic core, extended disc
-    const u     = (h1 & 0xFFFF) / 65535;
-    const angle = ((h2 & 0xFFFF) / 65535) * Math.PI * 2;
-    const rad   = -Math.log(1 - u * 0.97) * 62;           // 0 → ~400 LY
-    const discH = 14 + (rad > 80 ? (rad - 80) * 0.05 : 0);
-    out.push({
-      wx: Math.cos(angle) * rad,
-      wy: ((h3 & 0xFFFF) / 65535 - 0.5) * 2 * discH,
-      wz: Math.sin(angle) * rad,
-      r:  i % 80 === 0 ? 1.8 : i % 22 === 0 ? 1.1 : 0.55,
-      a:  0.06 + ((h3 >>> 16) & 0xFF) / 255 * Math.max(0.06, 0.28 - rad * 0.0008),
-      ci: (h2 >>> 24) % COLS.length,
-    });
+const BACKDROP_STAR_COUNT = 7000;
+const BACKDROP_SPREAD_LY = 13;
+const BACKDROP_HEIGHT_LY = 10;
+const BACKDROP_SEED = 0x51a2b9;
+const NEBULA_RGB: Array<[number, number, number]> = [[55, 12, 140], [10, 28, 120], [115, 8, 48], [8, 40, 95], [50, 50, 140], [90, 10, 70], [12, 60, 100]];
+const NEBULA_CLOUD_RGB: Array<[number, number, number]> = [[62, 44, 118], [38, 60, 112], [98, 48, 82], [36, 78, 98], [74, 56, 118], [100, 58, 72], [46, 72, 116]];
+const NEBULA_CLOUD_MIN_ALPHA = 0.03;
+const NEBULA_CLOUD_ALPHA_SPREAD = 0.025;
+const NEBULA_CLOUD_SEED = 0x7e3b1d;
+const NEBULA_CLOUD_COUNT = 34;
+const NEBULA_CLOUD_DRIFT_LY = 38;
+const NEBULA_CLOUD_HEIGHT_LY = 8;
+const NEBULA_CLOUD_MIN_LY = 22;
+const NEBULA_CLOUD_MAX_LY = 62;
+
+/** <summary>A region's name placed where its systems gather on the map.</summary> */
+export interface RegionLabel { index: number; name: string; factionId: string | null; systemCount: number; wx: number; wy: number; wz: number; }
+
+/** <summary>A pair of systems a restricted border may still be crossed between: one of a border's few gates, or part of a wider corridor stretch.</summary> */
+export interface BorderCrossingMark { fromId: string; toId: string; kind: 'gate' | 'corridor'; a: [number, number, number]; b: [number, number, number]; }
+
+/** <summary>Region names and border crossings for the map.</summary> */
+export interface RegionOverlay { labels: RegionLabel[]; crossings: BorderCrossingMark[]; }
+
+/** <summary>A border with this many crossings or fewer is drawn as gates; more make a corridor.</summary> */
+export const GATE_CROSSING_LIMIT = 2;
+
+const regionOverlayCache = new WeakMap<readonly StarSystem[], RegionOverlay>();
+
+/** <summary>One region's systems in world space, flattened as x, y, z triples, with the faction holding most of them.</summary> */
+export interface RegionTerritory { index: number; factionId: string | null; points: Float32Array; }
+
+const regionTerritoryCache = new WeakMap<readonly StarSystem[], RegionTerritory[]>();
+const TERRITORY_POINT_CELL = 11;
+
+/**
+ * <summary>Every region's systems grouped for drawing its territory, with the faction holding most of them. Systems of one region that share a small world-space cell are merged into one point, so dense clusters cost no more to draw than sparse ones. Built once per system list.</summary>
+ * <param name="systems">Every system in the galaxy.</param>
+ * <returns>One entry per region, in region order.</returns>
+ */
+export function regionTerritories(systems: readonly StarSystem[]): RegionTerritory[] {
+  const cached = regionTerritoryCache.get(systems);
+  if (cached) return cached;
+  const groups = new Map<number, { coords: number[]; cells: Set<string>; factions: Map<string, number> }>();
+  for (const system of systems) {
+    const group = groups.get(system.regionIndex) ?? { coords: [], cells: new Set<string>(), factions: new Map<string, number>() };
+    const [wx, wy, wz] = sysToWorld(system);
+    const cell = `${Math.floor(wx / TERRITORY_POINT_CELL)},${Math.floor(wy / TERRITORY_POINT_CELL)},${Math.floor(wz / TERRITORY_POINT_CELL)}`;
+    if (!group.cells.has(cell)) {
+      group.cells.add(cell);
+      group.coords.push(wx, wy, wz);
+    }
+    if (system.factionId) group.factions.set(system.factionId, (group.factions.get(system.factionId) ?? 0) + 1);
+    groups.set(system.regionIndex, group);
   }
-  return out;
-})();
+  const result = [...groups.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([index, group]) => {
+      let factionId: string | null = null;
+      let best = 0;
+      for (const [id, count] of group.factions) if (count > best) { best = count; factionId = id; }
+      return { index, factionId, points: Float32Array.from(group.coords) };
+    });
+  regionTerritoryCache.set(systems, result);
+  return result;
+}
+
+/**
+ * <summary>Where to put each region's name, and every pair of systems a restricted border may still be crossed between. Built once per system list.</summary>
+ * <param name="systems">Every system in the galaxy.</param>
+ * <returns>The labels and crossings in world space.</returns>
+ */
+export function regionOverlay(systems: readonly StarSystem[]): RegionOverlay {
+  const cached = regionOverlayCache.get(systems);
+  if (cached) return cached;
+  const groups = new Map<number, { name: string; x: number; y: number; z: number; count: number; factions: Map<string, number> }>();
+  const byId = new Map(systems.map(system => [system.id, system]));
+  const pairs = new Map<string, Array<[StarSystem, StarSystem]>>();
+  for (const system of systems) {
+    const [wx, wy, wz] = sysToWorld(system);
+    const group = groups.get(system.regionIndex) ?? { name: system.regionName, x: 0, y: 0, z: 0, count: 0, factions: new Map<string, number>() };
+    group.x += wx; group.y += wy; group.z += wz; group.count++;
+    if (system.factionId) group.factions.set(system.factionId, (group.factions.get(system.factionId) ?? 0) + 1);
+    groups.set(system.regionIndex, group);
+    for (const otherId of system.crossings) {
+      const other = byId.get(otherId);
+      if (!other || other.id < system.id) continue;
+      const key = system.regionIndex < other.regionIndex ? `${system.regionIndex}:${other.regionIndex}` : `${other.regionIndex}:${system.regionIndex}`;
+      const list = pairs.get(key) ?? [];
+      list.push([system, other]);
+      pairs.set(key, list);
+    }
+  }
+  const labels: RegionLabel[] = [...groups.entries()].map(([index, group]) => {
+    let factionId: string | null = null;
+    let best = 0;
+    for (const [id, count] of group.factions) if (count > best) { best = count; factionId = id; }
+    return { index, name: group.name, factionId, systemCount: group.count, wx: group.x / group.count, wy: group.y / group.count, wz: group.z / group.count };
+  });
+  const crossings: BorderCrossingMark[] = [];
+  for (const list of pairs.values()) {
+    const kind = list.length <= GATE_CROSSING_LIMIT ? 'gate' : 'corridor';
+    for (const [from, to] of list) crossings.push({ fromId: from.id, toId: to.id, kind, a: sysToWorld(from), b: sysToWorld(to) });
+  }
+  const result = { labels, crossings };
+  regionOverlayCache.set(systems, result);
+  return result;
+}
+
+/** <summary>The faint stars and nebulae painted behind a galaxy's systems, shaped to follow where its systems actually are.</summary> */
+export interface GalaxyBackdrop { stars: BgStar3D[]; nebulas: NebBlob[]; }
 
 export interface NebBlob { wx: number; wy: number; wz: number; r: number; rgb: [number,number,number]; a: number; }
-/** Nebula regions — large atmospheric blobs in 3D world space */
-export const NEBULAS_3D: NebBlob[] = [
-  { wx:  -30, wy:  4, wz: -20, r:  95, rgb: [ 55, 12,140], a: 0.14 },
-  { wx:   50, wy: -3, wz:  35, r:  85, rgb: [ 10, 28,120], a: 0.11 },
-  { wx:  -55, wy:  7, wz:  65, r:  78, rgb: [115,  8, 48], a: 0.10 },
-  { wx:   25, wy:  0, wz: -75, r:  90, rgb: [  8, 40, 95], a: 0.11 },
-  { wx:    0, wy:  0, wz:   0, r: 158, rgb: [ 18, 18, 85], a: 0.07 },  // core glow
-  { wx:  -85, wy: -5, wz: -40, r:  65, rgb: [ 50, 50,140], a: 0.09 },
-  { wx:   70, wy:  2, wz: -55, r:  75, rgb: [ 90, 10, 70], a: 0.08 },
-  { wx:   10, wy:  3, wz:  90, r:  80, rgb: [ 12, 60,100], a: 0.09 },
-];
+
+const backdropCache = new WeakMap<readonly StarSystem[], GalaxyBackdrop>();
+
+/**
+ * <summary>Faint background stars scattered around a galaxy's systems, one soft nebula over each region, and nebula clouds of two to four overlapping lobes scattered through and around the galaxy, so its outline, clusters and voids show even from far away. Purely visual and built once per system list.</summary>
+ * <param name="systems">Every system in the galaxy.</param>
+ * <returns>The backdrop stars and nebulae in world space.</returns>
+ */
+export function galaxyBackdrop(systems: readonly StarSystem[]): GalaxyBackdrop {
+  const cached = backdropCache.get(systems);
+  if (cached) return cached;
+  const rng = mulberry32(BACKDROP_SEED);
+  const stars: BgStar3D[] = [];
+  for (let i = 0; systems.length > 0 && i < BACKDROP_STAR_COUNT; i++) {
+    const [ax, ay, az] = sysToWorld(systems[Math.floor(rng() * systems.length)]);
+    const reach = BACKDROP_SPREAD_LY * Math.sqrt(-2 * Math.log(Math.max(1e-6, rng())));
+    const angle = rng() * Math.PI * 2;
+    stars.push({
+      wx: ax + Math.cos(angle) * reach,
+      wy: ay + (rng() - 0.5) * 2 * BACKDROP_HEIGHT_LY,
+      wz: az + Math.sin(angle) * reach,
+      r: i % 80 === 0 ? 1.8 : i % 22 === 0 ? 1.1 : 0.55,
+      a: 0.06 + rng() * 0.2,
+      ci: Math.floor(rng() * BG_COLS_3D.length),
+    });
+  }
+  const regions = new Map<number, { x: number; y: number; z: number; count: number; members: StarSystem[] }>();
+  for (const system of systems) {
+    const region = regions.get(system.regionIndex) ?? { x: 0, y: 0, z: 0, count: 0, members: [] };
+    const [wx, wy, wz] = sysToWorld(system);
+    region.x += wx; region.y += wy; region.z += wz; region.count++; region.members.push(system);
+    regions.set(system.regionIndex, region);
+  }
+  const nebulas: NebBlob[] = [];
+  for (const [index, region] of regions) {
+    const cx = region.x / region.count, cy = region.y / region.count, cz = region.z / region.count;
+    let spread = 0;
+    for (const member of region.members) {
+      const [wx, , wz] = sysToWorld(member);
+      spread += (wx - cx) ** 2 + (wz - cz) ** 2;
+    }
+    nebulas.push({ wx: cx, wy: cy, wz: cz, r: Math.sqrt(spread / region.count) * 1.5, rgb: NEBULA_RGB[index % NEBULA_RGB.length], a: index === 0 ? 0.1 : 0.07 });
+  }
+  const cloudRng = mulberry32(NEBULA_CLOUD_SEED);
+  for (let i = 0; systems.length > 0 && i < NEBULA_CLOUD_COUNT; i++) {
+    const [ax, ay, az] = sysToWorld(systems[Math.floor(cloudRng() * systems.length)]);
+    const drift = NEBULA_CLOUD_DRIFT_LY * Math.sqrt(-2 * Math.log(Math.max(1e-6, cloudRng())));
+    const heading = cloudRng() * Math.PI * 2;
+    const cx = ax + Math.cos(heading) * drift;
+    const cy = ay + (cloudRng() - 0.5) * 2 * NEBULA_CLOUD_HEIGHT_LY;
+    const cz = az + Math.sin(heading) * drift;
+    const size = NEBULA_CLOUD_MIN_LY + cloudRng() * (NEBULA_CLOUD_MAX_LY - NEBULA_CLOUD_MIN_LY);
+    const rgb = NEBULA_CLOUD_RGB[Math.floor(cloudRng() * NEBULA_CLOUD_RGB.length)];
+    const lobes = 2 + Math.floor(cloudRng() * 3);
+    for (let lobe = 0; lobe < lobes; lobe++) {
+      const offset = lobe === 0 ? 0 : size * (0.35 + cloudRng() * 0.45);
+      const angle = cloudRng() * Math.PI * 2;
+      nebulas.push({
+        wx: cx + Math.cos(angle) * offset,
+        wy: cy + (cloudRng() - 0.5) * 3,
+        wz: cz + Math.sin(angle) * offset,
+        r: size * (lobe === 0 ? 1 : 0.55 + cloudRng() * 0.35),
+        rgb,
+        a: NEBULA_CLOUD_MIN_ALPHA + cloudRng() * NEBULA_CLOUD_ALPHA_SPREAD,
+      });
+    }
+  }
+  const result = { stars, nebulas };
+  backdropCache.set(systems, result);
+  return result;
+}
 
 export const BG_COLS_3D = [
   '#9bb0ff','#aabfff','#cad7ff','#f8f7ff',
@@ -284,6 +451,11 @@ export function sysToWorld(sys: StarSystem): [number, number, number] {
 }
 
 /** Build perspective projection + camera basis from spherical cam params */
+/** <summary>How far the galaxy map's lens reaches for a canvas size.</summary> */
+export function mapFocal(width: number, height: number): number {
+  return Math.min(width, height) * 0.82;
+}
+
 export function buildCam3(
   theta: number, phi: number, dist: number,
   tx: number, ty: number, tz: number,
@@ -304,7 +476,7 @@ export function buildCam3(
   rX /= rl; rZ /= rl;
   // up = cross(forward, right)
   const uX = fwY * rZ, uY = fwZ * rX - fwX * rZ, uZ = -fwY * rX;
-  const focalLen = Math.min(W, H) * 0.82;
+  const focalLen = mapFocal(W, H);
   const project = (wx: number, wy: number, wz: number) => {
     const dx = wx - camX, dy = wy - camY, dz = wz - camZ;
     const pcx = dx * rX + dz * rZ;
@@ -321,9 +493,11 @@ export function buildCam3(
 
 export interface GalaxyGridHandle {
   focusSystem: (systemId: string, options?: { distance?: number; phi?: number; durationMs?: number }) => void;
-  /** <summary>Flies the camera into a system's star, past the closest normal zoom, then calls onDone once the flight ends.</summary> */
-  diveInto: (systemId: string, durationMs: number, onDone: () => void) => void;
-  /** <summary>Starts the camera inside a system's star and pulls it back out to a normal view of the system.</summary> */
-  emergeFrom: (systemId: string, durationMs: number) => void;
+  /** <summary>Flies into a system's star until the system takes over.</summary> */
+  diveInto: (systemId: string) => void;
+  /** <summary>Backs away from any star the camera was close to, for coming back to the map from another screen.</summary> */
+  standBack: () => void;
+  /** <summary>Moves the camera only as far as needed so a system is not hidden behind a panel that covers part of the map. The area is in pixels from the map's top-left corner.</summary> */
+  keepVisible: (systemId: string, covered: { left: number; top: number; right: number; bottom: number }) => void;
 }
 

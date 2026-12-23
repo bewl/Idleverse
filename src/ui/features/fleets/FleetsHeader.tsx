@@ -17,7 +17,7 @@ export function FleetsHeader({ overview }: FleetsHeaderProps) {
   const canGoBack = useUiStore(s => s.navigationHistory.length > 0);
 
   return (
-    <header className="flex shrink-0 items-center gap-3 px-5 pb-3 pt-4">
+    <header className="flex shrink-0 items-center gap-3 px-5 pb-2 pt-4">
       <div className="min-w-0 flex-1">
         <h1 className="font-ui text-ui-2xl font-semibold tracking-tight text-ink-strong">Command</h1>
         <p className="truncate font-ui text-ui-sm text-ink-muted">

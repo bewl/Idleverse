@@ -10,14 +10,14 @@ export const BASE_RESEARCH_TIME = 300; // 5 minutes
 /** Base time in seconds for copying (same formula, 0.5× rate). */
 export const BASE_COPY_TIME_MULTIPLIER = 0.5;
 
-/** Default number of concurrent research/copy slots (without Science bonuses). */
+/** Default number of concurrent research/copy slots (with the first step of the Blueprint lab licence). */
 export const DEFAULT_RESEARCH_SLOTS = 3;
 
 // ─── Blueprint definitions ─────────────────────────────────────────────────
 // One entry per T1 recipe: itemId → { researchDatacore, t2RecipeId }
 
 export interface BlueprintDefinition {
-  /** Which datacore is consumed per research level-up (1 per level). */
+  /** Which research core is consumed per research level-up (1 per level). */
   datacoreId: string;
   /** T2 recipe ID unlocked when this BPO reaches researchLevel 5. null = no T2 upgrade. */
   t2RecipeId: string | null;
@@ -27,10 +27,12 @@ function getModuleRecipeId(moduleId: string): string {
   return `recipe-module-${moduleId}`;
 }
 
-const T1_MODULE_RECIPE_IDS = Object.keys(MODULE_DEFINITIONS).map(getModuleRecipeId);
+const BUILT_MODULES = Object.values(MODULE_DEFINITIONS).filter(module => !module.unique);
+
+const T1_MODULE_RECIPE_IDS = BUILT_MODULES.map(module => getModuleRecipeId(module.id));
 
 const MODULE_BLUEPRINT_DEFINITIONS: Record<string, BlueprintDefinition> = Object.fromEntries(
-  Object.values(MODULE_DEFINITIONS).map(module => [
+  BUILT_MODULES.map(module => [
     getModuleRecipeId(module.id),
     {
       datacoreId: module.slotType === 'high' || module.slotType === 'low'
@@ -42,7 +44,7 @@ const MODULE_BLUEPRINT_DEFINITIONS: Record<string, BlueprintDefinition> = Object
 );
 
 const MODULE_RECIPES: Record<string, ManufacturingRecipeDefinition> = Object.fromEntries(
-  Object.values(MODULE_DEFINITIONS).map(module => {
+  BUILT_MODULES.map(module => {
     const baseTime = module.slotType === 'high' ? 80 : module.slotType === 'mid' ? 70 : 60;
     const timeCost = module.id.endsWith('-ii') ? baseTime + 35 : baseTime;
     return [
@@ -95,7 +97,7 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
 
   'craft-thruster-node': {
     id: 'craft-thruster-node', name: 'Thruster Node',
-    description: 'Propulsion subassembly manufactured from Vexirite and Noxium.',
+    description: 'Propulsion subassembly manufactured from Vexirite and Cindrium.',
     inputs: { 'vexirite': 30, 'noxium': 10 },
     outputs: { 'thruster-node': 1 },
     timeCost: 45,
@@ -118,12 +120,12 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
     outputs: { 'sensor-cluster': 1 },
     timeCost: 60,
     category: 'component',
-    requiredSkill: { skillId: 'electronics', minLevel: 2 },
+    requiredLicence: { id: 'electronics', step: 1 },
   },
 
   'craft-mining-laser': {
-    id: 'craft-mining-laser', name: 'Mining Laser',
-    description: 'Core ore-extraction module for mining vessels.',
+    id: 'craft-mining-laser', name: 'Laser Core',
+    description: 'The emitter at the heart of every cutting beam.',
     inputs: { 'ferrite': 30, 'vexirite': 20, 'isorium': 10 },
     outputs: { 'mining-laser': 1 },
     timeCost: 50,
@@ -137,7 +139,7 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
     outputs: { 'shield-emitter': 1 },
     timeCost: 70,
     category: 'component',
-    requiredSkill: { skillId: 'electronics', minLevel: 1 },
+    requiredLicence: { id: 'electronics', step: 1 },
   },
 
   'craft-armor-honeycomb': {
@@ -156,7 +158,7 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
     outputs: { 'reactor-lattice': 1 },
     timeCost: 70,
     category: 'component',
-    requiredSkill: { skillId: 'electronics', minLevel: 2 },
+    requiredLicence: { id: 'electronics', step: 1 },
   },
 
   'craft-targeting-bus': {
@@ -166,7 +168,7 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
     outputs: { 'targeting-bus': 1 },
     timeCost: 65,
     category: 'component',
-    requiredSkill: { skillId: 'electronics', minLevel: 2 },
+    requiredLicence: { id: 'electronics', step: 1 },
   },
 
   ...MODULE_RECIPES,
@@ -189,17 +191,17 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
     outputs: { 'ship-frigate': 1 },
     timeCost: 300,
     category: 'ship',
-    requiredSkill: { skillId: 'frigate', minLevel: 1 },
+    requiredLicence: { id: 'frigates', step: 1 },
   },
 
   'recipe-ship-mining-frigate': {
     id: 'recipe-ship-mining-frigate', name: 'Mining Frigate',
-    description: 'Venture-class dedicated mining vessel with enhanced ore bays.',
+    description: 'Dedicated mining vessel with enhanced ore bays.',
     inputs: { 'hull-plate': 6, 'mining-laser': 4, 'thruster-node': 3, 'condenser-coil': 2 },
     outputs: { 'ship-mining-frigate': 1 },
     timeCost: 360,
     category: 'ship',
-    requiredSkill: { skillId: 'mining-frigate', minLevel: 1 },
+    requiredLicence: { id: 'mining-frigates', step: 1 },
   },
 
   'recipe-ship-hauler': {
@@ -209,7 +211,7 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
     outputs: { 'ship-hauler': 1 },
     timeCost: 480,
     category: 'ship',
-    requiredSkill: { skillId: 'industrial', minLevel: 1 },
+    requiredLicence: { id: 'haulers', step: 1 },
   },
 
   'recipe-ship-destroyer': {
@@ -219,7 +221,7 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
     outputs: { 'ship-destroyer': 1 },
     timeCost: 600,
     category: 'ship',
-    requiredSkill: { skillId: 'destroyer', minLevel: 1 },
+    requiredLicence: { id: 'destroyers', step: 1 },
   },
 
   'recipe-ship-cruiser': {
@@ -237,57 +239,57 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
     outputs: { 'ship-cruiser': 1 },
     timeCost: 1200,
     category: 'ship',
-    requiredSkill: { skillId: 'cruiser', minLevel: 1 },
+    requiredLicence: { id: 'cruisers', step: 1 },
   },
 
   'recipe-ship-exhumer': {
     id: 'recipe-ship-exhumer', name: 'Exhumer',
-    description: 'Advanced mining barge for high-volume null-sec extraction.',
+    description: 'Heavy mining ship for the dense ores of Dark space.',
     inputs: { 'hull-plate': 20, 'mining-laser': 10, 'thruster-node': 6, 'condenser-coil': 8, 'zyridium': 50 },
     outputs: { 'ship-exhumer': 1 },
     timeCost: 1800,
     category: 'ship',
-    requiredSkill: { skillId: 'mining-barge', minLevel: 4 },
+    requiredLicence: { id: 'exhumers', step: 1 },
   },
 
   // ─── T2 Component recipes ──────────────────────────────────────────────────
 
   'craft-advanced-hull-plate': {
     id: 'craft-advanced-hull-plate', name: 'Advanced Hull Plate',
-    description: 'High-grade structural plating reinforced with Morphite lattices. Requires a T2 BPC.',
-    inputs: { 'hull-plate': 4, 'morphite': 10, 'zydrine': 5 },
-    outputs: { 'advanced-hull-plate': 1 },
-    timeCost: 120,
+    description: 'High-grade structural plating reinforced with Shiftglass lattices. Made ten at a time from an Advanced blueprint copy.',
+    inputs: { 'hull-plate': 40, 'morphite': 12, 'zydrine': 18 },
+    outputs: { 'advanced-hull-plate': 10 },
+    timeCost: 1200,
     category: 'component',
-    requiredSkill: { skillId: 'advanced-industry', minLevel: 1 },
+    requiredLicence: { id: 'tech-parts', step: 1 },
     isTech2: true,
   },
 
   'craft-advanced-thruster-node': {
     id: 'craft-advanced-thruster-node', name: 'Advanced Thruster Node',
-    description: 'Overclocked propulsion assembly with Zydrine-cooled plasma chambers. Requires a T2 BPC.',
-    inputs: { 'thruster-node': 4, 'morphite': 8, 'zydrine': 8 },
-    outputs: { 'advanced-thruster-node': 1 },
-    timeCost: 150,
+    description: 'Overclocked propulsion assembly with Greenglass-cooled plasma chambers. Made ten at a time from an Advanced blueprint copy.',
+    inputs: { 'thruster-node': 40, 'morphite': 14, 'zydrine': 20 },
+    outputs: { 'advanced-thruster-node': 10 },
+    timeCost: 1500,
     category: 'component',
-    requiredSkill: { skillId: 'advanced-industry', minLevel: 1 },
+    requiredLicence: { id: 'tech-parts', step: 1 },
     isTech2: true,
   },
 
   'craft-advanced-condenser-coil': {
     id: 'craft-advanced-condenser-coil', name: 'Advanced Condenser Coil',
-    description: 'High-capacity power storage coil using Morphite superconductors. Requires a T2 BPC.',
-    inputs: { 'condenser-coil': 4, 'morphite': 12, 'zydrine': 6 },
-    outputs: { 'advanced-condenser-coil': 1 },
-    timeCost: 130,
+    description: 'High-capacity power storage coil using Shiftglass superconductors. Made ten at a time from an Advanced blueprint copy.',
+    inputs: { 'condenser-coil': 40, 'morphite': 13, 'zydrine': 17 },
+    outputs: { 'advanced-condenser-coil': 10 },
+    timeCost: 1300,
     category: 'component',
-    requiredSkill: { skillId: 'advanced-industry', minLevel: 1 },
+    requiredLicence: { id: 'tech-parts', step: 1 },
     isTech2: true,
   },
 
   'craft-pos-core': {
-    id: 'craft-pos-core', name: 'POS Core',
-    description: 'Deployable command spine for a player-owned outpost. Consumed when anchoring a new Corp HQ structure.',
+    id: 'craft-pos-core', name: 'Outpost Core',
+    description: 'Deployable command spine for a player-owned outpost. Consumed when anchoring a new HQ structure.',
     inputs: {
       'advanced-hull-plate': 12,
       'advanced-thruster-node': 6,
@@ -301,50 +303,50 @@ export const MANUFACTURING_RECIPES: Record<string, ManufacturingRecipeDefinition
     outputs: { 'pos-core': 1 },
     timeCost: 2400,
     category: 'component',
-    requiredSkill: { skillId: 'advanced-industry', minLevel: 2 },
+    requiredLicence: { id: 'tech-parts', step: 2 },
   },
 
   // ─── T2 Ship recipes ───────────────────────────────────────────────────────
 
   'recipe-ship-assault-frigate': {
     id: 'recipe-ship-assault-frigate', name: 'Assault Frigate',
-    description: 'Tech 2 combat frigate with hardened systems and boosted weapons output. Requires a T2 BPC.',
+    description: 'Advanced combat frigate with hardened systems and boosted weapons output. Needs an Advanced blueprint copy.',
     inputs: {
-      'advanced-hull-plate': 8, 'advanced-thruster-node': 4, 'advanced-condenser-coil': 3,
-      'shield-emitter': 4, 'morphite': 20, 'zydrine': 15,
+      'advanced-hull-plate': 6, 'advanced-thruster-node': 2, 'advanced-condenser-coil': 2,
+      'shield-emitter': 4, 'morphite': 2, 'zydrine': 3,
     },
     outputs: { 'ship-assault-frigate': 1 },
-    timeCost: 900,
+    timeCost: 1800,
     category: 'ship',
-    requiredSkill: { skillId: 'frigate', minLevel: 3 },
+    requiredLicence: { id: 'frigates', step: 2 },
     isTech2: true,
   },
 
   'recipe-ship-covert-ops': {
     id: 'recipe-ship-covert-ops', name: 'Covert Ops',
-    description: 'Tech 2 stealth frigate specialised for deep-space scanning and infiltration. Requires a T2 BPC.',
+    description: 'Advanced stealth frigate specialised for deep-space scanning and infiltration. Needs an Advanced blueprint copy.',
     inputs: {
       'advanced-hull-plate': 6, 'sensor-cluster': 6, 'advanced-condenser-coil': 3,
-      'morphite': 15, 'zydrine': 10,
+      'morphite': 9, 'zydrine': 10,
     },
     outputs: { 'ship-covert-ops': 1 },
-    timeCost: 900,
+    timeCost: 2100,
     category: 'ship',
-    requiredSkill: { skillId: 'frigate', minLevel: 3 },
+    requiredLicence: { id: 'frigates', step: 2 },
     isTech2: true,
   },
 
   'recipe-ship-command-destroyer': {
     id: 'recipe-ship-command-destroyer', name: 'Command Destroyer',
-    description: 'Tech 2 destroyer with fleet coordination systems and enhanced combat modules. Requires a T2 BPC.',
+    description: 'Advanced destroyer with fleet coordination systems and enhanced combat modules. Needs an Advanced blueprint copy.',
     inputs: {
       'advanced-hull-plate': 16, 'advanced-thruster-node': 6, 'advanced-condenser-coil': 5,
-      'shield-emitter': 8, 'morphite': 35, 'zydrine': 25,
+      'shield-emitter': 8, 'morphite': 8, 'zydrine': 10,
     },
     outputs: { 'ship-command-destroyer': 1 },
-    timeCost: 1800,
+    timeCost: 4800,
     category: 'ship',
-    requiredSkill: { skillId: 'destroyer', minLevel: 3 },
+    requiredLicence: { id: 'destroyers', step: 2 },
     isTech2: true,
   },
 };

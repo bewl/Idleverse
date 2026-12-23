@@ -20,7 +20,7 @@ describe('map lens', () => {
   const good = tradeGoodIds(state.systems.market.prices)[0];
 
   it('counts jumps outward from the origin', () => {
-    const jumps = jumpsFrom(systems, origin, 15, state.galaxy.seed);
+    const jumps = jumpsFrom(systems, origin, 15);
     expect(jumps.get(origin)).toBe(0);
     const counts = [...jumps.values()];
     expect(Math.max(...counts)).toBeGreaterThan(3);
@@ -42,7 +42,7 @@ describe('map lens', () => {
     const evaluation = evaluateLens(state, systems, lens, { originId: origin, jumpRangeLY: 15 });
     expect(evaluation.matches).not.toBeNull();
     expect(evaluation.matches!.size).toBeGreaterThan(0);
-    const jumps = jumpsFrom(systems, origin, 15, state.galaxy.seed);
+    const jumps = jumpsFrom(systems, origin, 15);
     for (const id of evaluation.matches!) {
       expect(evaluation.colorValues.get(id)!).toBeLessThanOrEqual(0.95 + 1e-9);
       expect(jumps.get(id)!).toBeLessThanOrEqual(5);

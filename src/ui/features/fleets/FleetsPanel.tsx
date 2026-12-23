@@ -119,7 +119,7 @@ export function FleetsPanel() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <FleetsHeader overview={overview} />
-      <div className="shrink-0 border-b border-surface-600/40 px-4">
+      <div className="shrink-0 px-4 pb-2">
         <Segmented mode="tabs" label="Command views" options={tabOptions} value={tab} onChange={changeTab} />
       </div>
 

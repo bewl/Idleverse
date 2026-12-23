@@ -1,4 +1,8 @@
-﻿export const SAVE_VERSION = 3; // reward inventory foundation
+﻿/** <summary>The version written into every save.</summary> */
+export const SAVE_VERSION = 6;
+
+/** <summary>The oldest save version that still loads. Version 6 lays the galaxy out in regions, constellations and corridors, so systems sit in different places and older saves start fresh.</summary> */
+export const OLDEST_LOADABLE_SAVE_VERSION = 6;
 
 export const UPGRADE_GROWTH_RATE = 1.15;
 export const OFFLINE_CAP_SECONDS = 24 * 60 * 60;
@@ -57,3 +61,6 @@ export function computeHaulOffloadSeconds(cargoUnits: number, speedReduction = 0
   return Math.min(MAX_HAUL_OFFLOAD_SECONDS, Math.max(MIN_HAUL_OFFLOAD_SECONDS, adjusted));
 }
 
+
+/** <summary>Share of every sale a corporation loses to brokers until it holds the Broker seat licence.</summary> */
+export const NEW_CORP_BROKER_FEE = 0.1;

@@ -27,6 +27,20 @@ export function childSeed(globalSeed: number, domainKey: number): number {
   return h;
 }
 
+/** <summary>Maps any text to a stable whole number, for seeds.</summary> */
+export function strHash(s: string): number {
+  let h = 0x811c9dc5 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+/** <summary>A random source for one thing in one galaxy. The same seed and key always give the same numbers.</summary> */
+export function rngFor(seed: number, key: string): () => number {
+  return mulberry32(childSeed(seed, strHash(key)));
+}
+
 /** Pick a random integer in [min, max] inclusive. */
 export function randInt(rng: () => number, min: number, max: number): number {
   return Math.floor(rng() * (max - min + 1)) + min;

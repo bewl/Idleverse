@@ -1,4 +1,8 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { holds } from '@/game/licences/licences.logic';
+import { LicenceGate } from '@/ui/features/licences/LicenceGate';
+import { routeSlotsLeft } from '@/game/paths/supplyLines';
+import { routeSlots } from '@/game/tree/traderRules';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { generateGalaxy } from '@/game/galaxy/galaxy.gen';
 import { formatCredits, formatResourceAmount } from '@/game/resources/resourceRegistry';
@@ -12,26 +16,25 @@ import {
   tradeRouteStatus,
   type LaneMarket,
   type TradeOpportunity,
-  type TradeRouteStatus,
 } from '@/game/selectors/trade';
 import type { PlayerFleet, TradeRouteMode } from '@/types/game.types';
 import { marketSize, marketTier, type MarketTier } from '@/game/systems/market/marketStock';
 import { resourceName } from '@/ui/features/industry/industryFormat';
 import { DetailSection, QuietNote, SelectField } from '@/ui/features/fleets/rosterParts';
-import { ActionButton, NumberField, Segmented, StatusDot, Switch, cx, formatCountdown } from '@/ui/primitives';
-import type { Status } from '@/ui/primitives/status';
-
-const ROUTE_STATUS: Record<TradeRouteStatus, { dot: Status; text: string }> = {
-  paused: { dot: 'idle', text: 'Paused' },
-  'no-fleet': { dot: 'danger', text: 'Its fleet is gone' },
-  positioning: { dot: 'pending', text: 'Flying to the buy system' },
-  hauling: { dot: 'active', text: 'Hauling cargo' },
-  returning: { dot: 'queued', text: 'Heading back for more' },
-  'sold-out': { dot: 'pending', text: 'Waiting for the market to restock' },
-  'no-goods': { dot: 'pending', text: 'Waiting for goods at HQ' },
-  'short-on-isk': { dot: 'pending', text: 'Waiting for ISK to buy' },
-  loading: { dot: 'active', text: 'Loading cargo' },
-};
+import { ActionButton, NumberField, Segmented, StatusDot, Switch, cx, formatCountdown, GoodArt } from '@/ui/primitives';
+import { systemById } from '@/game/galaxy/jumpGraph';
+import { RouteHealthLine } from '@/ui/features/market/RouteHealthChip';
+import { BuyHere } from '@/ui/scene/galaxy/BuyHere';
+import { GoodsHere } from '@/ui/scene/galaxy/GoodsHere';
+import { TradePane } from '@/ui/scene/galaxy/TradePane';
+import type { TradeView } from '@/ui/scene/galaxy/tradeView';
+import { buyBlocker } from '@/game/selectors/buyHere';
+import { npcFlowOnRun } from '@/game/selectors/npcTrade';
+import { NpcRouteCompare } from '@/ui/scene/galaxy/NpcRouteCompare';
+import { industryOutputShare } from '@/game/systems/market/market.logic';
+import { goodsAt, lotUnits } from '@/game/systems/market/stationGoods';
+import { compactNumber } from '@/ui/primitives/compare';
+import { ROUTE_STATUS } from '@/ui/utils/routeStatus';
 
 type HqChoice = 'sell' | 'keep';
 
@@ -54,7 +57,8 @@ function Num({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted'
   return <span className={cx('font-num', tone === 'good' ? 'text-emerald-300' : 'text-ink-muted')}>{children}</span>;
 }
 
-function IndustryNote({ share, systemName }: { share: number; systemName: string }) {
+function IndustryNote({ resourceId, systemId, systemName }: { resourceId: string; systemId: string; systemName: string }) {
+  const share = useGameStore(s => industryOutputShare(s.state, resourceId, systemId));
   if (Math.abs(share - 1) < 0.03) return null;
   const percent = Math.round(Math.abs(share - 1) * 100);
   return share > 1
@@ -80,7 +84,7 @@ function LaneMarketNote({ opportunity, market, amount, fromName, toName, held, s
       <p className="font-ui text-ui-xs leading-relaxed text-ink-subtle">
         {toName}, {toTier} market, uses about <Num>{units(market.usesPerHour)}/h</Num>. This route would carry <Num>{units(flow)}/h</Num> of the{' '}
         <Num>{units(held)}</Num> you hold, enough for about <Num>{formatCountdown(hours * 3600)}</Num>.
-        <IndustryNote share={market.sellTargetShare} systemName={toName} />
+        <IndustryNote resourceId={opportunity.resourceId} systemId={opportunity.toSystemId} systemName={toName} />
       </p>
     );
   }
@@ -92,7 +96,7 @@ function LaneMarketNote({ opportunity, market, amount, fromName, toName, held, s
       <Num>{units(flow)}/h</Num>
       {market.takenPerHour >= 0.5 ? <> on top of the <Num>{units(market.takenPerHour)}/h</Num> your other routes take</> : null}, about{' '}
       <Num>{share}%</Num> of what {fromName} makes.
-      <IndustryNote share={market.buyTargetShare} systemName={fromName} />
+      <IndustryNote resourceId={opportunity.resourceId} systemId={opportunity.fromSystemId} systemName={fromName} />
     </p>
   );
 }
@@ -105,9 +109,11 @@ function RunForecast({ opportunity, market, amount, keep }: { opportunity: Trade
     : keep
       ? <>The first load costs about <Num>{formatCredits(Math.round(opportunity.marginPerUnit * amount))}</Num> less than buying it at HQ.</>
       : <>The first run earns about <Num>{formatCredits(Math.round(opportunity.marginPerUnit * amount))}</Num>.</>;
+  const gain = Math.round((market.gain ?? 0) * 1000) / 10;
   return (
     <p className="font-ui text-ui-xs leading-relaxed text-ink-subtle">
       Fills <Num>{holdShare}%</Num> of the hold. {lead}
+      {gain !== 0 ? <> Your bonuses {gain > 0 ? 'add' : 'take'} <Num>{Math.abs(gain)}%</Num> of the profit, already counted.</> : null}
       {steady > 0 ? (
         <> Once the markets settle, each run {keep ? 'saves' : 'earns'} about <Num tone="good">{formatCredits(Math.round(steady))}</Num>, or <Num tone="good">{perHour((steady * 3600) / opportunity.roundTripSeconds)}</Num>.</>
       ) : (
@@ -143,15 +149,22 @@ function RunRow({ opportunity, selected, onSelect, blocker, freeFleets, fleetId,
   const limit = opportunity.mode === 'export' ? Math.min(opportunity.cargoUnits, held) : opportunity.cargoUnits;
   const mode: TradeRouteMode = opportunity.mode === 'export' ? 'export' : keep ? 'import' : 'trade';
 
+  const npcFlow = useGameStore(s => Math.round(npcFlowOnRun(s.state, opportunity)));
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (selected) rowRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
+
   return (
-    <li className={cx('rounded-xl border', selected ? 'border-cyan-400/40 bg-cyan-400/[0.05]' : 'border-surface-600/60 bg-surface-900/50')}>
+    <li ref={rowRef} className={cx('rounded-xl border', selected ? 'border-cyan-400/40 bg-cyan-400/[0.05]' : 'border-surface-600/60 bg-surface-900/50')}>
       <button
         type="button"
         aria-expanded={selected}
         onClick={() => onSelect(selected ? null : opportunity)}
         className="flex w-full flex-col gap-1 px-3.5 py-3 text-left font-ui"
       >
-        <span className="flex items-baseline gap-2">
+        <span className="flex items-center gap-2">
+          <GoodArt resourceId={opportunity.resourceId} size={32} />
           <span className="min-w-0 flex-1 truncate text-ui-sm font-semibold text-ink-strong">{resourceName(opportunity.resourceId)}</span>
           <span className="whitespace-nowrap font-num text-ui-sm text-emerald-300">{perHour(rate)}</span>
         </span>
@@ -159,7 +172,7 @@ function RunRow({ opportunity, selected, onSelect, blocker, freeFleets, fleetId,
           {fixedChoice === 'keep' ? 'Bring home to' : 'Sell in'} {systemName(opportunity.toSystemId)} · {opportunity.hops} {opportunity.hops === 1 ? 'jump' : 'jumps'} · {formatCountdown(opportunity.roundTripSeconds)} round trip
         </span>
         <span className="text-ui-xs text-ink-subtle">
-          {opportunity.mode === 'export' ? 'Worth ' : 'Buy '}<span className="font-num">{formatCredits(opportunity.buyPrice)}</span>{opportunity.mode === 'export' ? ' at HQ' : ''}, {fixedChoice === 'keep' ? 'costs ' : 'sell '}<span className="font-num">{formatCredits(opportunity.sellPrice)}</span>{fixedChoice === 'keep' ? ' at HQ' : ''} · <span className="font-num">{units(suggested)}</span> a run
+          {opportunity.mode === 'export' ? 'Worth ' : 'Buy '}<span className="font-num">{formatCredits(opportunity.buyPrice)}</span>{opportunity.mode === 'export' ? ' at HQ' : ''}, {fixedChoice === 'keep' ? 'costs ' : 'sell '}<span className="font-num">{formatCredits(opportunity.sellPrice)}</span>{fixedChoice === 'keep' ? ' at HQ' : ''} · <span className="font-num">{units(suggested)}</span> a run{npcFlow >= 0.5 && <> · NPCs carry <span className="font-num">{compactNumber(npcFlow)}/h</span></>}
         </span>
       </button>
       {selected && (
@@ -193,10 +206,13 @@ function RunRow({ opportunity, selected, onSelect, blocker, freeFleets, fleetId,
                 held={held}
                 seed={seed}
               />
+              <NpcRouteCompare opportunity={opportunity} market={market} amount={amount} keep={keep} />
               <RunForecast opportunity={opportunity} market={market} amount={amount} keep={keep} />
-              <ActionButton tone="primary" size="sm" className="self-start" onClick={() => onStart(opportunity, amount, mode)}>
-                Start route
-              </ActionButton>
+              <div className="sticky -bottom-3 -mx-3.5 -mb-3 rounded-b-xl border-t border-surface-600/60 bg-surface-900 px-3.5 py-2.5">
+                <ActionButton tone="solid" className="w-full" onClick={() => onStart(opportunity, amount, mode)}>
+                  Start route
+                </ActionButton>
+              </div>
             </>
           )}
         </div>
@@ -206,21 +222,25 @@ function RunRow({ opportunity, selected, onSelect, blocker, freeFleets, fleetId,
 }
 
 /**
- * <summary>The Trade tab of the galaxy inspector: the best runs from one system, the best places to sell the corp's own goods when the system is HQ, a one-step way to start a route on any of them, and the corp's routes.</summary>
+ * <summary>The Trade tab of the galaxy inspector, split into views that each keep their main button on screen: goods to buy, the corporation's goods there and ways to move them, and trade routes. HQ has no Buy view.</summary>
  * <param name="systemId">The system to buy in.</param>
  * <param name="selectedKey">The run currently previewed on the map, as opportunityKey gives it.</param>
  * <param name="onSelect">Called with a run to preview it on the map, or null to clear the preview.</param>
+ * <param name="initialGood">The good the Buy view starts on.</param>
+ * <param name="initialView">The view to start on; left out, it is Buy where buying is possible.</param>
  */
-export function TradeFromHere({ systemId, selectedKey, onSelect }: {
+export function TradeFromHere({ systemId, selectedKey, onSelect, initialGood, initialView }: {
   systemId: string;
   selectedKey: string | null;
   onSelect: (opportunity: TradeOpportunity | null) => void;
+  initialGood?: string;
+  initialView?: TradeView;
 }) {
   const state = useGameStore(s => s.state);
   const createTradeRoute = useGameStore(s => s.createTradeRoute);
   const toggleTradeRoute = useGameStore(s => s.toggleTradeRoute);
   const systems = useMemo(() => generateGalaxy(state.galaxy.seed), [state.galaxy.seed]);
-  const systemName = (id: string) => systems.find(system => system.id === id)?.name ?? id;
+  const systemName = (id: string) => systemById(systems, id)?.name ?? id;
 
   const routes = state.systems.fleet.tradeRoutes ?? [];
   const busyFleets = new Set(routes.map(route => route.fleetId));
@@ -229,17 +249,26 @@ export function TradeFromHere({ systemId, selectedKey, onSelect }: {
   const fleetId = freeFleets.some(fleet => fleet.id === fleetChoice) ? fleetChoice : freeFleets[0]?.id ?? '';
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
 
-  const tradeLevel = state.systems.skills.levels['trade'] ?? 0;
-  const maxRoutes = Math.max(0, tradeLevel - 2);
-  const blocker = tradeLevel < 3
-    ? 'Routes unlock with Trade III.'
-    : routes.length >= maxRoutes
-      ? 'Every route slot is in use. Each Trade level above II adds one.'
+  const licensed = holds(state, 'trade-routes');
+  const maxRoutes = routeSlots(state);
+  const slotsLeft = routeSlotsLeft(state);
+  const blocker = !licensed
+    ? 'Routes need the Trade routes licence.'
+    : slotsLeft < 1
+      ? 'Every route slot is in use.'
       : freeFleets.length === 0
         ? 'Every fleet already runs a route.'
         : null;
 
   const isHq = systemId === state.systems.factions.homeStationSystemId;
+  const waiting = Math.floor(lotUnits(goodsAt(state, systemId)));
+  const [view, setView] = useState<TradeView>(() => initialView ?? (buyBlocker(state, systemId) === null ? 'buy' : waiting > 0 ? 'goods' : 'routes'));
+  const shownView = isHq && view === 'buy' ? 'routes' : view;
+  const views: Array<{ value: TradeView; label: string }> = [
+    ...(isHq ? [] : [{ value: 'buy' as const, label: 'Buy' }]),
+    { value: 'goods', label: waiting > 0 ? `Your goods · ${compactNumber(waiting)}` : 'Your goods' },
+    { value: 'routes', label: 'Routes' },
+  ];
   const opportunities = tradeOpportunities(state, systemId, fleetId || null, systems);
   const exports = isHq ? exportOpportunities(state, fleetId || null, systems) : [];
   const imports = isHq ? [] : importOpportunities(state, systemId, fleetId || null, systems);
@@ -282,89 +311,101 @@ export function TradeFromHere({ systemId, selectedKey, onSelect }: {
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      {isHq && (
-        <DetailSection title="Sell your goods" trailing="vs selling at HQ">
-          {exports.length === 0 ? (
-            <QuietNote>Nothing you hold at HQ sells for more in the systems you know.</QuietNote>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {exports.map(opportunity => {
-                const key = opportunityKey(opportunity);
-                return (
-                  <RunRow
-                    key={key}
-                    {...rowProps}
-                    opportunity={opportunity}
-                    selected={key === selectedKey}
-                    held={Math.floor(state.resources[opportunity.resourceId] ?? 0)}
-                  />
-                );
-              })}
-            </ul>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 px-3 pt-3">
+        <Segmented label="Trade view" options={views} value={shownView} onChange={setView} className="flex w-full [&>button]:flex-auto [&>button]:whitespace-nowrap [&>button]:!px-2" />
+      </div>
+      {shownView === 'buy' && <BuyHere systemId={systemId} initialGood={initialGood} onShowGoods={() => setView('goods')} />}
+      {shownView === 'goods' && <GoodsHere systemId={systemId} />}
+      {shownView === 'routes' && (
+        <TradePane>
+          {isHq && (
+            <DetailSection title="Sell your goods" trailing="vs selling at HQ">
+              {exports.length === 0 ? (
+                <QuietNote>Nothing you hold at HQ sells for more in the systems you know.</QuietNote>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {exports.map(opportunity => {
+                    const key = opportunityKey(opportunity);
+                    return (
+                      <RunRow
+                        key={key}
+                        {...rowProps}
+                        opportunity={opportunity}
+                        selected={key === selectedKey}
+                        held={Math.floor(state.resources[opportunity.resourceId] ?? 0)}
+                      />
+                    );
+                  })}
+                </ul>
+              )}
+            </DetailSection>
           )}
-        </DetailSection>
+
+          {imports.length > 0 && (
+            <DetailSection title="Supply HQ" trailing="for your factory jobs">
+              <ul className="flex flex-col gap-2">
+                {imports.map(opportunity => {
+                  const key = opportunityKey(opportunity);
+                  return <RunRow key={`import|${key}`} {...rowProps} opportunity={opportunity} selected={key === selectedKey} held={0} fixedChoice="keep" />;
+                })}
+              </ul>
+            </DetailSection>
+          )}
+
+          <DetailSection title="Best runs from here" trailing="at today’s prices">
+            {visitedCount <= 1 ? (
+              <QuietNote>Visit other systems to learn their prices. Runs appear here once you know where a good sells for more.</QuietNote>
+            ) : opportunities.length === 0 ? (
+              <QuietNote>Nothing bought here sells for more in the systems you know. Try another system, or explore further.</QuietNote>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {opportunities.map(opportunity => {
+                  const key = opportunityKey(opportunity);
+                  return <RunRow key={key} {...rowProps} opportunity={opportunity} selected={key === selectedKey} held={0} />;
+                })}
+              </ul>
+            )}
+            {feedback && (
+              <p className={cx('font-ui text-ui-xs', feedback.tone === 'ok' ? 'text-emerald-300' : 'text-amber-200')}>{feedback.text}</p>
+            )}
+          </DetailSection>
+
+          <DetailSection title="Your routes" trailing={licensed ? `${maxRoutes - slotsLeft} of ${maxRoutes} slots` : undefined}>
+            {routes.length === 0 ? (
+              licensed
+                ? <QuietNote>No routes yet. Pick a run above to start one.</QuietNote>
+                : <LicenceGate id="trade-routes">A route has a fleet buy a good in one system and sell it in another, over and over.</LicenceGate>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {routes.map(route => {
+                  const status = ROUTE_STATUS[tradeRouteStatus(state, route)];
+                  const rate = tradeRouteIskPerHour(state, route, systems);
+                  const kind = route.mode === 'export' ? 'Selling your goods' : route.mode === 'import' ? 'Supplying HQ' : null;
+                  return (
+                    <li key={route.id} className="flex flex-col gap-1 rounded-xl border border-surface-600/60 bg-surface-900/50 px-3.5 py-3 font-ui">
+                      <div className="flex items-center gap-2">
+                        <StatusDot status={status.dot} label={status.text} />
+                        <span className="min-w-0 flex-1 truncate text-ui-sm font-semibold text-ink-strong">{route.name}</span>
+                        <Switch label={`Run ${route.name}`} checked={route.enabled} onChange={() => toggleTradeRoute(route.id)} />
+                      </div>
+                      <p className="text-ui-xs text-ink-muted">
+                        {status.text} · {kind ? `${kind} · ` : ''}{systemName(route.fromSystemId)} to {systemName(route.toSystemId)}
+                      </p>
+                      <RouteHealthLine route={route} />
+                      <p className="text-ui-xs text-ink-subtle">
+                        {rate === null
+                          ? 'No run finished yet.'
+                          : <>Last run pace <span className={cx('font-num', rate >= 0 ? 'text-emerald-300' : 'text-amber-300')}>{rate >= 0 ? '' : '−'}{perHour(Math.abs(rate))}</span> · <span className="font-num">{route.totalRunsCompleted}</span> runs</>}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </DetailSection>
+        </TradePane>
       )}
-
-      {imports.length > 0 && (
-        <DetailSection title="Supply HQ" trailing="for your factory jobs">
-          <ul className="flex flex-col gap-2">
-            {imports.map(opportunity => {
-              const key = opportunityKey(opportunity);
-              return <RunRow key={`import|${key}`} {...rowProps} opportunity={opportunity} selected={key === selectedKey} held={0} fixedChoice="keep" />;
-            })}
-          </ul>
-        </DetailSection>
-      )}
-
-      <DetailSection title="Best runs from here" trailing="at today’s prices">
-        {visitedCount <= 1 ? (
-          <QuietNote>Visit other systems to learn their prices. Runs appear here once you know where a good sells for more.</QuietNote>
-        ) : opportunities.length === 0 ? (
-          <QuietNote>Nothing bought here sells for more in the systems you know. Try another system, or explore further.</QuietNote>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {opportunities.map(opportunity => {
-              const key = opportunityKey(opportunity);
-              return <RunRow key={key} {...rowProps} opportunity={opportunity} selected={key === selectedKey} held={0} />;
-            })}
-          </ul>
-        )}
-        {feedback && (
-          <p className={cx('font-ui text-ui-xs', feedback.tone === 'ok' ? 'text-emerald-300' : 'text-amber-200')}>{feedback.text}</p>
-        )}
-      </DetailSection>
-
-      <DetailSection title="Your routes" trailing={tradeLevel >= 3 ? `${routes.length} of ${maxRoutes} slots` : undefined}>
-        {routes.length === 0 ? (
-          <QuietNote>{tradeLevel >= 3 ? 'No routes yet. Pick a run above to start one.' : 'Routes unlock with Trade III. A route has a fleet buy a good in one system and sell it in another, over and over.'}</QuietNote>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {routes.map(route => {
-              const status = ROUTE_STATUS[tradeRouteStatus(state, route)];
-              const rate = tradeRouteIskPerHour(state, route, systems);
-              const kind = route.mode === 'export' ? 'Selling your goods' : route.mode === 'import' ? 'Supplying HQ' : null;
-              return (
-                <li key={route.id} className="flex flex-col gap-1 rounded-xl border border-surface-600/60 bg-surface-900/50 px-3.5 py-3 font-ui">
-                  <div className="flex items-center gap-2">
-                    <StatusDot status={status.dot} label={status.text} />
-                    <span className="min-w-0 flex-1 truncate text-ui-sm font-semibold text-ink-strong">{route.name}</span>
-                    <Switch label={`Run ${route.name}`} checked={route.enabled} onChange={() => toggleTradeRoute(route.id)} />
-                  </div>
-                  <p className="text-ui-xs text-ink-muted">
-                    {status.text} · {kind ? `${kind} · ` : ''}{systemName(route.fromSystemId)} to {systemName(route.toSystemId)}
-                  </p>
-                  <p className="text-ui-xs text-ink-subtle">
-                    {rate === null
-                      ? 'No run finished yet.'
-                      : <>Last run pace <span className={cx('font-num', rate >= 0 ? 'text-emerald-300' : 'text-amber-300')}>{rate >= 0 ? '' : '−'}{perHour(Math.abs(rate))}</span> · <span className="font-num">{route.totalRunsCompleted}</span> runs</>}
-                  </p>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </DetailSection>
     </div>
   );
 }

@@ -1,13 +1,15 @@
 import type { GameState } from '@/types/game.types';
+import { POST_TIERS, postTier } from '@/game/systems/factions/posts';
 import type { StarSystem } from '@/types/galaxy.types';
 import { ORE_BELTS } from '@/game/systems/mining/mining.config';
 import { RESOURCE_REGISTRY } from '@/game/resources/resourceRegistry';
+import { lotUnits } from '@/game/systems/market/stationGoods';
 
-/** <summary>A kind of work the corp has going on in a system.</summary> */
-export type OperationKind = 'hq' | 'production' | 'mining' | 'trade' | 'combat' | 'outpost' | 'fleet';
+/** <summary>A kind of work the corporation has going on in a system.</summary> */
+export type OperationKind = 'hq' | 'production' | 'mining' | 'trade' | 'goods' | 'combat' | 'outpost' | 'fleet';
 
 /** <summary>The order operation kinds are listed and drawn in.</summary> */
-export const OPERATION_ORDER: readonly OperationKind[] = ['hq', 'production', 'mining', 'trade', 'combat', 'outpost', 'fleet'];
+export const OPERATION_ORDER: readonly OperationKind[] = ['hq', 'production', 'mining', 'trade', 'goods', 'combat', 'outpost', 'fleet'];
 
 /** <summary>Plain names for each operation kind.</summary> */
 export const OPERATION_LABEL: Record<OperationKind, string> = {
@@ -15,6 +17,7 @@ export const OPERATION_LABEL: Record<OperationKind, string> = {
   production: 'Production',
   mining: 'Mining',
   trade: 'Trade',
+  goods: 'Goods waiting',
   combat: 'Combat',
   outpost: 'Outpost',
   fleet: 'Fleet parked',
@@ -26,7 +29,7 @@ export interface OperationEntry {
   text: string;
 }
 
-/** <summary>Everything the corp is doing in one system: the kinds, in drawing order, and one entry per operation in the same order.</summary> */
+/** <summary>Everything the corporation is doing in one system: the kinds, in drawing order, and one entry per operation in the same order.</summary> */
 export interface SystemOperations {
   kinds: OperationKind[];
   entries: OperationEntry[];
@@ -37,7 +40,7 @@ function plural(count: number, word: string, many = `${word}s`): string {
 }
 
 /**
- * <summary>The systems where the corp has operations: HQ and its industry, mining wings at work, trade route ends, fleets fighting or parked, and outposts. Every operation stays on its system until it ends: a mining system stays marked while its fleet hauls ore to HQ, a fleet on patrol or raid marks the system it is heading to, trade routes mark both ends while switched on, and production shows at HQ while anything is queued. A fleet waiting between trade runs is not counted as parked.</summary>
+ * <summary>The systems where the corporation has operations: HQ and its industry, mining wings at work, trade route ends, goods waiting to be collected, fleets fighting or parked, and outposts. Every operation stays on its system until it ends: a mining system stays marked while its fleet hauls ore to HQ, a fleet on patrol or raid marks the system it is heading to, trade routes mark both ends while switched on, and production shows at HQ while anything is queued. A fleet waiting between trade runs is not counted as parked.</summary>
  * <param name="systems">Every system in the galaxy, used to name the other end of a trade route.</param>
  * <returns>Operations keyed by system id; systems with none are absent.</returns>
  */
@@ -63,7 +66,7 @@ export function selectSystemOperations(state: GameState, systems: StarSystem[]):
   const { fleets, ships } = state.systems.fleet;
   const tradingFleets = new Set((state.systems.fleet.tradeRoutes ?? []).filter(route => route.enabled).map(route => route.fleetId));
   for (const fleet of Object.values(fleets)) {
-    if (fleet.shipIds.length === 0) continue;
+    if (fleet.shipIds.length === 0 || fleet.awayUntil) continue;
     const away = fleet.miningOriginSystemId ?? null;
     if (fleet.fleetOrder && !away && !fleet.combatOrder) continue;
     const miningSystemId = away ?? fleet.currentSystemId;
@@ -84,12 +87,12 @@ export function selectSystemOperations(state: GameState, systems: StarSystem[]):
     if (fleet.fleetOrder) {
       if (fleet.combatOrder && !away) {
         const target = fleet.fleetOrder.destinationSystemId;
-        add(target, 'combat', `${fleet.name}: on the way to ${fleet.combatOrder.type === 'raid' ? 'raid' : 'patrol'} here`);
+        add(target, 'combat', `${fleet.name}: on the way to ${fleet.combatOrder.type} here`);
       }
       continue;
     }
     if (fleet.combatOrder) {
-      add(fleet.currentSystemId, 'combat', `${fleet.name}: ${fleet.combatOrder.type === 'raid' ? 'raiding hostiles' : 'on patrol'}`);
+      add(fleet.currentSystemId, 'combat', `${fleet.name}: ${fleet.combatOrder.type === 'raid' ? 'raiding hostiles' : fleet.combatOrder.type === 'assault' ? 'assaulting the stronghold' : 'on patrol'}`);
     }
     const workingHere = belts.size > 0 && miningSystemId === fleet.currentSystemId;
     if (!workingHere && !fleet.combatOrder && !tradingFleets.has(fleet.id)) {
@@ -102,12 +105,19 @@ export function selectSystemOperations(state: GameState, systems: StarSystem[]):
     const good = RESOURCE_REGISTRY[route.resourceId]?.name ?? route.resourceId;
     const from = names.get(route.fromSystemId) ?? route.fromSystemId;
     const to = names.get(route.toSystemId) ?? route.toSystemId;
-    add(route.fromSystemId, 'trade', `${route.name}: buys ${good} here for ${to}`);
-    add(route.toSystemId, 'trade', route.mode === 'import' ? `${route.name}: brings ${good} home from ${from}` : `${route.name}: sells ${good} here from ${from}`);
+    add(route.fromSystemId, 'trade', route.pickFromPost ? `${route.name}: loads stored ${good} here for ${to}` : `${route.name}: buys ${good} here for ${to}`);
+    add(route.toSystemId, 'trade', route.dropAtPost
+      ? `${route.name}: stores ${good} here from ${from}`
+      : route.mode === 'import' ? `${route.name}: brings ${good} home from ${from}` : `${route.name}: sells ${good} here from ${from}`);
+  }
+
+  for (const [systemId, lots] of Object.entries(state.systems.market.stationGoods ?? {})) {
+    const names = Object.keys(lots).map(id => RESOURCE_REGISTRY[id]?.name ?? id);
+    if (names.length > 0) add(systemId, 'goods', `${Math.floor(lotUnits(lots)).toLocaleString()} units waiting: ${names.join(', ')}`);
   }
 
   for (const outpost of Object.values(state.systems.factions.outposts ?? {})) {
-    add(outpost.systemId, 'outpost', `${outpost.name}: level ${outpost.level}`);
+    add(outpost.systemId, 'outpost', outpost.damagedAt ? `${outpost.name}: damaged by raiders, needs repair` : `${outpost.name}: ${POST_TIERS[postTier(outpost)].name}, working`);
   }
 
   const result = new Map<string, SystemOperations>();

@@ -2,15 +2,14 @@ import { useState } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import type { GameState, PilotInstance, PilotTrainingFocus } from '@/types/game.types';
 import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
-import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
+import { PILOT_SKILLS } from '@/game/systems/fleet/pilotSkills.config';
 import { canPilotFlyShip, getPilotCombatBonus, getPilotDisplayState, getPilotHaulingBonus, getPilotMiningBonus, pilotTrainingEta } from '@/game/systems/fleet/pilot.logic';
-import { formatTrainingEta } from '@/game/systems/skills/skills.logic';
+import { formatTrainingEta } from '@/game/systems/fleet/pilot.logic';
 import { formatCredits } from '@/game/resources/resourceRegistry';
 import { PilotPortrait } from '@/ui/features/fleets/PilotPortrait';
 import { DetailSection, LevelBoxes, MiniStat, PillChoice, RosterRow, RosterRowButton } from '@/ui/features/fleets/rosterParts';
 import { ActionButton, IconButton, CloseIcon, Meter, StatusDot, type Status } from '@/ui/primitives';
 
-const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 
 const FOCUS_OPTIONS: ReadonlyArray<{ value: PilotTrainingFocus; label: string }> = [
   { value: 'balanced', label: 'Balanced' },
@@ -28,7 +27,7 @@ const PILOT_STATUS: Record<PilotInstance['status'], Status> = {
 };
 
 function skillName(skillId: string): string {
-  return SKILL_DEFINITIONS[skillId]?.name ?? skillId;
+  return PILOT_SKILLS[skillId]?.name ?? skillId;
 }
 
 function shipName(state: GameState, shipId: string | null): string | null {
@@ -140,8 +139,8 @@ function PilotDetail({ pilot, state }: { pilot: PilotInstance; state: GameState 
             {pilot.skills.queue.map((entry, index) => (
               <li key={`${entry.skillId}-${entry.targetLevel}-${index}`} className="flex items-center gap-2 rounded-lg border border-surface-600/50 px-2.5 py-1 font-ui text-ui-sm">
                 <StatusDot status="queued" />
-                <span className="min-w-0 flex-1 truncate text-ink">{skillName(entry.skillId)} {ROMAN[entry.targetLevel]}</span>
-                <IconButton label={`Remove ${skillName(entry.skillId)} ${ROMAN[entry.targetLevel]} from the queue`} onClick={() => removeFromQueue(pilot.id, index)}>
+                <span className="min-w-0 flex-1 truncate text-ink">{skillName(entry.skillId)} {entry.targetLevel}</span>
+                <IconButton label={`Remove ${skillName(entry.skillId)} ${entry.targetLevel} from the queue`} onClick={() => removeFromQueue(pilot.id, index)}>
                   <CloseIcon />
                 </IconButton>
               </li>
@@ -192,7 +191,7 @@ function PilotRow({ pilot, state, expanded, onToggle }: { pilot: PilotInstance; 
           <span className="flex items-center gap-2">
             <StatusDot status={PILOT_STATUS[pilot.status]} />
             <span className="truncate text-ui-sm font-semibold text-ink-strong">{pilot.name}</span>
-            {pilot.isPlayerPilot && <span className="shrink-0 text-ui-2xs font-semibold uppercase tracking-wider text-amber-300">Director</span>}
+            {pilot.isPlayerPilot && <span className="shrink-0 text-ui-xs font-semibold text-amber-300">Director</span>}
           </span>
           <span className="truncate text-ui-xs text-ink-muted">
             {getPilotDisplayState(pilot, state)}{ship ? ` · ${ship}` : ''}
@@ -200,7 +199,7 @@ function PilotRow({ pilot, state, expanded, onToggle }: { pilot: PilotInstance; 
         </span>
         <span className="hidden w-28 shrink-0 flex-col items-end gap-1 sm:flex">
           {activeId ? (
-            <span className="max-w-full truncate text-ui-2xs text-cyan-300">{skillName(activeId)} {ROMAN[(pilot.skills.levels[activeId] ?? 0) + 1]}</span>
+            <span className="max-w-full truncate text-ui-2xs text-cyan-300">{skillName(activeId)} {(pilot.skills.levels[activeId] ?? 0) + 1}</span>
           ) : (
             <span className="text-ui-2xs text-ink-subtle">Not training</span>
           )}
@@ -219,7 +218,7 @@ export function PilotsView({ expandedId, onToggle }: { expandedId: string | null
   const training = pilots.filter(pilot => pilot.skills.activeSkillId).length;
   const idle = pilots.filter(pilot => !pilot.assignedShipId).length;
   return (
-    <div className="flex flex-col gap-2 p-4">
+    <div className="flex flex-col gap-2 px-4 pb-4 pt-0.5">
       <p className="px-0.5 font-ui text-ui-xs text-ink-muted">
         <span className="font-num">{training}</span> training · <span className="font-num">{idle}</span> without a ship
       </p>

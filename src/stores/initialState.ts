@@ -1,9 +1,9 @@
 ﻿import type { GameState, Blueprint } from '@/types/game.types';
 import { RESOURCE_IDS } from '@/game/resources/resourceRegistry';
 import { SAVE_VERSION } from '@/game/balance/constants';
+import { withPublicCharts } from '@/game/galaxy/charted';
 import { generateFoundingPilot } from '@/game/systems/fleet/fleet.gen';
 import { STARTER_BLUEPRINT_RECIPE_IDS } from '@/game/systems/manufacturing/manufacturing.config';
-import { createInitialTutorialState } from '@/game/progression/tutorialSequence';
 
 const INITIAL_BLUEPRINTS: Blueprint[] = STARTER_BLUEPRINT_RECIPE_IDS.map(recipeId => ({
   id: `bpo-${recipeId}`,
@@ -33,22 +33,14 @@ export function createInitialState(): GameState {
     pilot: undefined,
 
     corp: {
-      name: 'New Corp',
+      name: 'New Corporation',
       foundedAt: Date.now(),
     },
 
     resources,
 
-  tutorial: createInitialTutorialState(),
 
     systems: {
-      skills: {
-        levels: {},
-        activeSkillId: null,
-        activeProgress: 0,
-        queue: [],
-      },
-
       mining: {
         targets: {
           'belt-ferrock': false,
@@ -99,40 +91,39 @@ export function createInitialState(): GameState {
           'arkonite':  500,
           'crokitite': 5000,
           // Components (manufactured)
-          'hull-plate':     800,
-          'thruster-node':  2000,
-          'condenser-coil': 2500,
-          'sensor-cluster': 4000,
-          'mining-laser':   3500,
-          'shield-emitter': 2800,
-          'armor-honeycomb': 4200,
-          'reactor-lattice': 6800,
-          'targeting-bus':   6200,
+          'hull-plate':     540,
+          'thruster-node':  3300,
+          'condenser-coil': 1870,
+          'sensor-cluster': 3200,
+          'mining-laser':   1440,
+          'shield-emitter': 6200,
+          'armor-honeycomb': 3400,
+          'reactor-lattice': 18_700,
+          'targeting-bus':   11_600,
           // Modules
-          'mining-laser-i':      9000,
-          'mining-laser-ii':     18000,
-          'salvager-i':          7000,
-          'missile-launcher-i':  11000,
-          'shield-extender-i':   9500,
-          'warp-scrambler-i':    8000,
-          'survey-scanner-i':    6500,
-          'cargo-scanner-i':     6000,
-          'scan-pinpointing-i':  12000,
-          'warp-tuner-i':        14500,
-          'tracking-computer-i': 16500,
-          'tracking-computer-ii': 28000,
-          'cargo-expander-i':    7500,
-          'cargo-expander-ii':   13000,
-          'mining-upgrade-i':    8000,
-          'hull-reinforcement-i': 9800,
+          'mining-laser-i':      5300,
+          'mining-laser-ii':     16_100,
+          'salvager-i':          4600,
+          'missile-launcher-i':  9000,
+          'shield-extender-i':   14_700,
+          'warp-scrambler-i':    4900,
+          'survey-scanner-i':    4300,
+          'cargo-scanner-i':     4200,
+          'scan-pinpointing-i':  9400,
+          'warp-tuner-i':        11_900,
+          'tracking-computer-i': 36_000,
+          'tracking-computer-ii': 105_000,
+          'cargo-expander-i':    1660,
+          'cargo-expander-ii':   6100,
+          'mining-upgrade-i':    3200,
+          'hull-reinforcement-i': 3200,
           // NPC buy prices for advanced minerals
           'morphite':  45000,
           'zydrine':   12000,
           'fluxite':   900,
-          // Datacores (not directly sold — used for research — but priced for market display)
-          'datacore-mechanical':  250000,
-          'datacore-electronic':  400000,
-          'datacore-starship':    750000,
+          'datacore-mechanical':  1_000,
+          'datacore-electronic':  1_600,
+          'datacore-starship':    2_500,
           // T2 Components
           'advanced-hull-plate':     85000,
           'advanced-thruster-node':  110000,
@@ -142,13 +133,13 @@ export function createInitialState(): GameState {
           'ship-covert-ops':         1500000,
           'ship-command-destroyer':  3500000,
           // Ships (manufactured)
-          'ship-shuttle':         12000,
-          'ship-frigate':         45000,
-          'ship-mining-frigate':  80000,
-          'ship-hauler':          38000,
-          'ship-destroyer':       110000,
-          'ship-cruiser':         420000,
-          'ship-exhumer':         320000,
+          'ship-shuttle':         10_700,
+          'ship-frigate':         30_000,
+          'ship-mining-frigate':  30_000,
+          'ship-hauler':          38_000,
+          'ship-destroyer':       80_000,
+          'ship-cruiser':         324_000,
+          'ship-exhumer':         195_000,
         },
         lastTickAt:    Date.now(),
         autoSell:      {},
@@ -247,12 +238,12 @@ export function createInitialState(): GameState {
     },
 
     unlocks: {
-      'system-skills':   true,
       'system-mining':   true,
       'system-fleet':    true,  // granted at start — player has a starter fleet
-      // All others unlock via skill training
+      'system-market':   true,
     },
 
+    licences: {},
     modifiers: {},
 
     notifications: {
@@ -270,12 +261,12 @@ export function createInitialState(): GameState {
       seed: DEFAULT_GALAXY_SEED,
       currentSystemId: 'home',
       warp: null,
-      visitedSystems: { home: true },
+      visitedSystems: withPublicCharts(DEFAULT_GALAXY_SEED, { home: true }),
       scannedSystems: { home: true },
       beltRichnessOverride: {},
-      galacticSliceZ: 0.5,
       npcGroupStates: {},
       marketStock: {},
+      eventRelief: {},
       anomalies: {},
     },
   };

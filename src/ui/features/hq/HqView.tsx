@@ -1,161 +1,122 @@
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { historyOf } from '@/game/history/ledger';
 import { useGameStore } from '@/stores/gameStore';
 import { useUiStore } from '@/stores/uiStore';
-import { formatCredits } from '@/game/resources/resourceRegistry';
-import { isTutorialStepCurrent } from '@/game/progression/tutorialSequence';
-import { buildHqCards, computeNetWorth, netWorthPerSecond, suggestNextSkill, type HqCard } from '@/game/selectors/hq';
-import { useResourceRates } from '@/game/hooks/useResourceRates';
-import { skillLevelTotals } from '@/game/selectors/skills';
-import { formatNotificationAge } from '@/ui/components/notificationFormat';
-import { DetailSection, MiniStat, QuietNote } from '@/ui/features/fleets/rosterParts';
-import { netWorthTrend, useNetWorthHistory } from '@/ui/hooks/useNetWorthHistory';
-import { ActionButton, Sparkline, cx, formatRate } from '@/ui/primitives';
+import { HqBrowse } from '@/ui/features/hq/HqBrowse';
+import { HqOverview } from '@/ui/features/hq/HqOverview';
+import { HqPageView } from '@/ui/features/hq/HqPageView';
+import { HqSearch } from '@/ui/features/hq/HqSearch';
+import { HqStripCard } from '@/ui/features/hq/HqStripCard';
+import { HqGoContext } from '@/ui/features/hq/hqGo';
+import { clock } from '@/ui/features/hq/model/format';
+import { browseOf, crumbsOf, HQ_SECTIONS, isTimed, pageOf, sectionOf, stripOf } from '@/ui/features/hq/model/nav';
+import { HQ_RANGES, windowOf } from '@/ui/features/hq/model/range';
+import { useHqEnv } from '@/ui/features/hq/useHqEnv';
+import { cx } from '@/ui/primitives';
+import { ChartTipLayer, type Stretch } from '@/ui/primitives/charts';
 
-const CARD_ICONS: Record<HqCard['id'], string> = {
-  command: 'M3 12 9 7h9l3 5-3 5H9z M9 7v10',
-  produce: 'M3 20V10l5 3V10l5 3V6l8 4v10z',
-  earn: 'M4 17 9 11l4 3 7-8 M15 6h5v5',
-  grow: 'M12 20V8 M7 13l5-5 5 5 M5 4h14',
-};
+const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400';
 
-function NetWorthHero() {
-  const state = useGameStore(s => s.state);
-  const samples = useNetWorthHistory(s => s.samples);
-  const rates = useResourceRates();
-  const now = state.lastUpdatedAt;
-  const worth = computeNetWorth(state);
-  const credits = state.resources.credits ?? 0;
-  const trend = netWorthTrend(samples, worth, now);
-  const perSecond = netWorthPerSecond(state, rates);
-  const values = [...samples.map(sample => sample.value), worth];
-  const trendText = [
-    Math.abs(perSecond) >= 0.005 ? formatRate(perSecond, 'ISK') : null,
-    trend.lastHour !== null ? `${trend.lastHour >= 0 ? 'up' : 'down'} ${formatCredits(Math.abs(trend.lastHour))} in the last hour` : null,
-  ].filter(Boolean).join(' · ');
+const NARROW = 860;
+const TIGHT = 960;
 
-  return (
-    <section className="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-2xl border border-cyan-400/25 bg-surface-900/70 px-5 py-4">
-      <div className="flex min-w-[220px] flex-1 flex-col gap-1">
-        <span className="font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">Net worth · {state.corp?.name ?? 'Your corp'}</span>
-        <span className="whitespace-nowrap font-num text-[34px] font-semibold leading-tight text-ink-strong">{formatCredits(worth)}</span>
-        <span className={cx('font-ui text-ui-xs', perSecond < 0 ? 'text-amber-300' : 'text-emerald-300')}>
-          {trendText || 'The trend fills in as the session runs.'}
-        </span>
-        <span className="font-ui text-ui-2xs text-ink-subtle">{formatCredits(credits)} in the bank, the rest is stock at HQ at today’s prices</span>
-      </div>
-      <Sparkline values={values} width={260} height={56} label="Net worth this session" className="shrink-0" />
-    </section>
-  );
-}
-
-function NextSteps() {
-  const state = useGameStore(s => s.state);
-  const queueSkillPlan = useGameStore(s => s.queueSkillPlan);
-  const completeTutorialStep = useGameStore(s => s.completeTutorialStep);
-  const navigate = useUiStore(s => s.navigate);
-  const cards = buildHqCards(state);
-  const highlight = isTutorialStepCurrent(state, 'command-deck') || isTutorialStepCurrent(state, 'guidance-handoff');
-
-  const act = (card: HqCard) => {
-    if (highlight) return completeTutorialStep();
-    if (card.cta === 'Open skills') return navigate('skills');
-    if (card.id === 'command') return navigate('fleet');
-    if (card.id === 'produce') return navigate('manufacturing', { entityType: 'panel', entityId: 'industry', panelSection: 'lines' });
-    if (card.id === 'earn') return navigate('market', { entityType: 'panel', entityId: 'market', panelSection: 'sell' });
-    const next = suggestNextSkill(state);
-    if (next && !state.systems.skills.activeSkillId) queueSkillPlan(next.skillId, next.level as 1 | 2 | 3 | 4 | 5);
-    return navigate('skills');
-  };
-
-  return (
-    <div
-      data-tutorial-anchor={highlight ? 'overview-guidance-tab' : undefined}
-      className={cx('grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3', highlight && 'tutorial-breathe relative z-[74] rounded-2xl')}
-    >
-      {cards.map(card => (
-        <article key={card.id} className={cx('flex flex-col gap-2.5 rounded-xl border px-4 py-3.5', card.needsYou ? 'border-amber-400/35 bg-amber-400/[0.05]' : 'border-surface-600/60 bg-surface-900/55')}>
-          <div className="flex items-center gap-3">
-            <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border', card.needsYou ? 'border-amber-400/40 bg-amber-400/10 text-amber-200' : 'border-cyan-400/30 bg-cyan-400/10 text-cyan-200')}>
-              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round"><path d={CARD_ICONS[card.id]} /></svg>
-            </span>
-            <h3 className="font-ui text-ui-base font-semibold text-ink-strong">{card.title}</h3>
-            {card.needsYou && <span className="ml-auto rounded-full border border-amber-400/40 px-2 py-0.5 font-ui text-ui-2xs font-semibold text-amber-200">Needs you</span>}
-          </div>
-          <p className="min-h-[2.5em] font-ui text-ui-sm text-ink-muted">{card.line}</p>
-          <ActionButton size="sm" tone={card.needsYou ? 'secondary' : 'primary'} className={cx('self-start', card.needsYou && 'border-amber-400/50 bg-amber-400/15 text-amber-50 hover:border-amber-300 hover:bg-amber-400/25')} onClick={() => act(card)}>
-            {card.cta}
-          </ActionButton>
-        </article>
-      ))}
-    </div>
-  );
-}
-
-function CorpStats() {
-  const state = useGameStore(s => s.state);
-  const fleet = state.systems.fleet;
-  const totals = skillLevelTotals(state.systems.skills);
-  const sold = Object.values(state.systems.market.lifetimeSold ?? {}).reduce((sum, value) => sum + value, 0);
-  return (
-    <DetailSection title="Your corp">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <MiniStat label="Fleets" value={Object.keys(fleet.fleets).length} />
-        <MiniStat label="Ships" value={Object.keys(fleet.ships).length} />
-        <MiniStat label="Pilots" value={Object.keys(fleet.pilots ?? {}).length} />
-        <MiniStat label="Skill levels" value={`${totals.done}/${totals.total}`} />
-        <MiniStat label="Blueprints" value={state.systems.manufacturing.blueprints.length} />
-        <MiniStat label="Sold so far" value={formatCredits(sold)} />
-      </div>
-    </DetailSection>
-  );
-}
-
-function RecentInbox() {
-  const entries = useGameStore(s => s.state.notifications.entries);
-  const now = useGameStore(s => s.state.lastUpdatedAt);
-  const navigate = useUiStore(s => s.navigate);
-  const setPanelState = useUiStore(s => s.setPanelState);
-  const recent: Array<{ entry: (typeof entries)[number]; count: number }> = [];
-  for (const entry of entries.filter(item => !item.archivedAt).sort((a, b) => b.createdAt - a.createdAt)) {
-    const last = recent[recent.length - 1];
-    if (last && last.entry.title === entry.title) last.count += 1;
-    else if (recent.length < 5) recent.push({ entry, count: 1 });
-    else break;
-  }
-  return (
-    <DetailSection title="Recent" trailing={<button type="button" className="text-cyan-300 hover:underline" onClick={() => navigate('inbox')}>Open Inbox</button>}>
-      {recent.length === 0 ? (
-        <QuietNote>Nothing has happened yet.</QuietNote>
-      ) : (
-        <ul className="flex flex-col gap-1">
-          {recent.map(({ entry, count }) => (
-            <li key={entry.id}>
-              <button
-                type="button"
-                onClick={() => { setPanelState('inbox', { selectedNotificationId: entry.id }); navigate('inbox'); }}
-                className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg border border-surface-600/50 bg-surface-900/45 px-3 text-left font-ui hover:border-slate-500/60"
-              >
-                <span className={cx('h-2 w-2 shrink-0 rounded-full', entry.readAt ? 'bg-slate-500' : 'bg-cyan-400')} aria-hidden="true" />
-                <span className={cx('min-w-0 flex-1 truncate text-ui-sm', entry.readAt ? 'text-ink-muted' : 'text-ink-strong')}>{entry.title}{count > 1 && <span className="ml-1.5 font-num text-ui-2xs text-ink-subtle">×{count}</span>}</span>
-                <span className="shrink-0 font-num text-ui-2xs text-ink-subtle">{formatNotificationAge(entry.createdAt, now)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </DetailSection>
-  );
-}
-
-/** <summary>HQ: net worth and its trend, the next move in each part of the game, the corp at a glance and recent news.</summary> */
+/** <summary>HQ: the whole corporation to look through, from the Overview down to one ship or one run. It gives no orders.</summary> */
 export function HqView() {
+  const { path, range, picked, visitFrom, choices } = useUiStore(s => s.panelStates.overview);
+  const setPanelState = useUiStore(s => s.setPanelState);
+  const openHq = useUiStore(s => s.openHq);
+  const goBack = useUiStore(s => s.goBack);
+  const canGoBack = useUiStore(s => s.navigationHistory.length > 0);
+  const markHqSeen = useGameStore(s => s.markHqSeen);
+  const scroller = useRef<HTMLDivElement>(null);
+  const env = useHqEnv(range, useDeferredValue(picked), visitFrom, choices);
+  const shownWindow = useMemo(() => windowOf(env.state, range, picked, visitFrom), [env, picked, range, visitFrom]);
+  const pageId = path.join('/');
+
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!arrived.current) setPanelState('overview', { visitFrom: historyOf(useGameStore.getState().state).seenAt ?? null });
+    arrived.current = true;
+    markHqSeen();
+    return markHqSeen;
+  }, [markHqSeen, setPanelState]);
+
+  const [narrow, setNarrow] = useState(false);
+  const [tight, setTight] = useState(false);
+  const [listFor, setListFor] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const frame = scroller.current;
+    if (!frame) return undefined;
+    const measure = () => { setNarrow(frame.clientWidth < NARROW); setTight(frame.clientWidth < TIGHT); };
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
+  const listOpen = !narrow || listFor === pageId;
+
+  useLayoutEffect(() => { scroller.current?.scrollTo(0, 0); }, [pageId]);
+
+  const pick = useCallback((stretch: Stretch) => setPanelState('overview', { range: 'custom', picked: stretch }), [setPanelState]);
+  const section = sectionOf(path);
+  const timed = isTimed(path);
+  const page = useMemo(() => (path.length ? { page: pageOf(env, path), crumbs: crumbsOf(env, path), browse: browseOf(env, path), strip: isTimed(path) ? stripOf(env, path) : null } : null), [env, path]);
+  const crumbs = page?.crumbs ?? [];
+  const steps = crumbs.length > 2 ? crumbs.filter((_, index) => index !== 1 || path[0] !== section?.views[0].id) : crumbs.slice(0, 1);
+
   return (
-    <div className="flex flex-col gap-5">
-      <NetWorthHero />
-      <NextSteps />
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-5">
-        <CorpStats />
-        <RecentInbox />
-      </div>
-    </div>
+    <HqGoContext.Provider value={openHq}>
+      <ChartTipLayer>
+        <div ref={scroller} className="h-full overflow-y-auto overscroll-contain bg-surface-950">
+          <div className="sticky top-0 z-10 border-b border-surface-600 bg-surface-900">
+            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 px-5 lg:px-7">
+              <nav aria-label="HQ sections" className="flex min-w-0 flex-wrap">
+                {[{ id: '', label: 'Overview', go: [] as string[] }, ...HQ_SECTIONS.map(entry => ({ id: entry.id, label: entry.label, go: [entry.views[0].id] }))].map(tab => {
+                  const on = (section?.id ?? '') === tab.id;
+                  return <button key={tab.id} type="button" aria-current={on ? 'page' : undefined} className={cx('-mb-px whitespace-nowrap border-b-2 pb-[11px] pt-[13px] font-ui font-semibold', tight ? 'px-[7px] text-ui-sm' : 'px-2.5 text-ui-base xl:px-3', FOCUS, on ? 'border-cyan-400 text-ink-strong' : 'border-transparent text-ink-subtle hover:text-ink-strong')} onClick={() => openHq(tab.go)}>{tab.label}</button>;
+                })}
+              </nav>
+              <div className="flex min-w-[200px] max-w-[420px] flex-1 py-1.5"><HqSearch env={env} /></div>
+            </div>
+          </div>
+
+          <div className="mx-auto flex max-w-[1440px] flex-col gap-4 px-5 pb-12 pt-5 lg:px-7">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+              {path.length > 0 && canGoBack && <button type="button" className={cx('h-10 whitespace-nowrap rounded-xl border border-surface-600 bg-surface-900 px-3.5 font-ui text-ui-sm font-semibold text-ink-strong hover:bg-surface-700', FOCUS)} onClick={goBack}>‹ Back</button>}
+              <nav aria-label="Where you are" className="flex min-w-[min(180px,100%)] flex-1 flex-wrap items-baseline gap-x-2 gap-y-1">
+                {steps.length === 0 && <h1 className="font-ui text-[20px] font-semibold leading-7 text-ink-strong">{env.state.corp.name}</h1>}
+                {steps.map((step, index) => (index === steps.length - 1
+                  ? <h1 key={index} className="font-ui text-[20px] font-semibold leading-7 text-ink-strong">{step.label}</h1>
+                  : <span key={index} className="flex items-baseline gap-2"><button type="button" className={cx('font-ui text-[15px] text-ink-subtle hover:text-cyan-300', FOCUS)} onClick={() => openHq(step.go)}>{step.label}</button><span className="text-slate-500" aria-hidden="true">/</span></span>))}
+              </nav>
+              <span className="whitespace-nowrap font-ui text-ui-sm text-ink-subtle">{timed ? `${clock(shownWindow.from, env.now)} to ${clock(shownWindow.to, env.now)}` : `As it is now, ${clock(env.now, env.now)}`}</span>
+              {timed && (
+                <div role="group" aria-label="Period" className="flex rounded-xl border border-surface-600 bg-surface-900 p-[3px]">
+                  {HQ_RANGES.map(option => <button key={option.value} type="button" aria-pressed={range === option.value} className={cx('h-8 whitespace-nowrap rounded-[9px] px-3 font-ui text-ui-sm font-medium', FOCUS, range === option.value ? 'bg-surface-600 text-ink-strong' : 'text-ink-subtle hover:text-ink-strong')} onClick={() => setPanelState('overview', { range: option.value, picked: null })}>{option.label}</button>)}
+                </div>
+              )}
+              {path[0] !== 'report' && <button type="button" className={cx('h-10 whitespace-nowrap rounded-xl border border-[#155e75] bg-[#0b2530] px-4 font-ui text-ui-sm font-semibold text-[#a5f3fc] hover:bg-[#0e3140]', FOCUS)} onClick={() => openHq(['report'])}>Read the report</button>}
+            </div>
+
+            {!page || !section ? <HqOverview env={env} picked={shownWindow} onPick={pick} /> : (
+              <div className={cx('grid items-start', narrow ? 'gap-4' : 'grid-cols-[200px_minmax(0,1fr)] gap-5 xl:grid-cols-[240px_minmax(0,1fr)]')}>
+                {!narrow && <div className="sticky top-[64px] max-h-[calc(100vh-150px)] overflow-y-auto"><HqBrowse groups={page.browse} /></div>}
+                <div className="hq-page flex min-w-0 flex-col gap-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div role="group" aria-label={`Views of ${section.label}`} className="flex max-w-full flex-wrap rounded-xl border border-surface-600 bg-surface-900 p-[3px]">
+                      {section.views.map(view => <button key={view.id} type="button" aria-current={path[0] === view.id ? 'page' : undefined} className={cx('h-9 whitespace-nowrap rounded-[9px] px-4 font-ui text-ui-sm font-semibold', FOCUS, path[0] === view.id ? 'bg-surface-600 text-ink-strong' : 'text-ink-subtle hover:text-ink-strong')} onClick={() => openHq([view.id])}>{view.label}</button>)}
+                    </div>
+                    {narrow && page.browse.length > 0 && <button type="button" aria-expanded={listOpen} className={cx('h-10 whitespace-nowrap rounded-xl border border-surface-600 bg-surface-900 px-3.5 font-ui text-ui-sm font-semibold text-ink-strong hover:bg-surface-700', FOCUS)} onClick={() => setListFor(listOpen ? null : pageId)}>{listOpen ? 'Hide the list' : `List: ${page.browse[0].title}`}</button>}
+                  </div>
+                  {narrow && listOpen && <div className="max-h-[320px] overflow-y-auto"><HqBrowse groups={page.browse} /></div>}
+                  {page.strip && <HqStripCard env={env} strip={page.strip} picked={shownWindow} onPick={pick} />}
+                  <HqPageView key={pageId} page={page.page} onChoose={choice => setPanelState('overview', { choices: { ...choices, ...choice } })} />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </ChartTipLayer>
+    </HqGoContext.Provider>
   );
 }

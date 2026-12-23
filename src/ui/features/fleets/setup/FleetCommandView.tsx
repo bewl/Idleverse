@@ -3,27 +3,26 @@ import { useGameStore } from '@/stores/gameStore';
 import type { FleetDoctrine, GameState, PilotInstance, PlayerFleet, ShipInstance, ShipRole } from '@/types/game.types';
 import { DOCTRINE_DEFINITIONS, HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
 import { getDoctrineRequirementsMet, suggestDoctrine } from '@/game/systems/fleet/fleet.logic';
-import { COMMANDER_BONUS_LABELS, COMMANDER_SKILL_DEFINITIONS } from '@/game/systems/fleet/commander.config';
+import { COMMANDER_SKILL_DEFINITIONS } from '@/game/systems/fleet/commander.config';
 import { commanderSkillEtaSeconds, commanderSkillTrainingSeconds } from '@/game/systems/fleet/commander.logic';
 import { hasDispatchedHaulingWing } from '@/game/systems/fleet/wings.logic';
-import { formatTrainingEta } from '@/game/systems/skills/skills.logic';
-import { splitIconLabel } from '@/ui/components/ThemedIcon';
+import { formatTrainingEta } from '@/game/systems/fleet/pilot.logic';
+import { commanderBonuses } from '@/ui/features/fleets/setup/fleetSetupData';
 import { useSystemName } from '@/ui/features/fleets/fleetsView';
 import { PilotPortrait } from '@/ui/features/fleets/PilotPortrait';
 import { DetailSection, LevelBoxes, PillChoice, QuietNote } from '@/ui/features/fleets/rosterParts';
-import { ActionButton, CloseIcon, HullGlyph, IconButton, Meter, StatusChip, cx } from '@/ui/primitives';
+import { ActionButton, CloseIcon, HullArt, IconButton, Meter, StatusChip, cx } from '@/ui/primitives';
 
-const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 
 const ROLE_OPTIONS: ReadonlyArray<{ value: ShipRole; label: string }> = [
-  { value: 'tank', label: 'Tank' },
+  { value: 'tank', label: 'Toughness' },
   { value: 'dps', label: 'Damage' },
   { value: 'support', label: 'Support' },
   { value: 'scout', label: 'Scout' },
   { value: 'unassigned', label: 'None' },
 ];
 
-const ROLE_NAME: Record<ShipRole, string> = { tank: 'tank', dps: 'damage', support: 'support', scout: 'scout', unassigned: 'any' };
+const ROLE_NAME: Record<ShipRole, string> = { tank: 'toughness', dps: 'damage', support: 'support', scout: 'scout', unassigned: 'any' };
 
 function shipName(ship: ShipInstance): string {
   return ship.customName ?? HULL_DEFINITIONS[ship.shipDefinitionId]?.name ?? ship.id;
@@ -33,17 +32,6 @@ function fleetShips(fleet: PlayerFleet, state: GameState): ShipInstance[] {
   return fleet.shipIds.map(id => state.systems.fleet.ships[id]).filter((ship): ship is ShipInstance => !!ship);
 }
 
-function commanderBonuses(commander: PilotInstance): Array<{ key: string; label: string; value: number }> {
-  return Object.keys(COMMANDER_BONUS_LABELS)
-    .map(key => {
-      const value = Object.values(COMMANDER_SKILL_DEFINITIONS).reduce((sum, definition) => {
-        const effect = definition.effectPerLevel.find(entry => entry.key === key);
-        return sum + (effect ? effect.value * (commander.commandSkills?.levels[definition.id] ?? 0) : 0);
-      }, 0);
-      return { key, label: splitIconLabel(COMMANDER_BONUS_LABELS[key]).text, value };
-    })
-    .filter(bonus => bonus.value > 0);
-}
 
 function CommanderTraining({ commander }: { commander: PilotInstance }) {
   const queueSkill = useGameStore(s => s.queueCommanderSkill);
@@ -62,7 +50,7 @@ function CommanderTraining({ commander }: { commander: PilotInstance }) {
       {activeId && activeLevel && (
         <div className="flex flex-col gap-1.5 rounded-lg border border-cyan-400/25 bg-cyan-400/[0.06] px-3 py-2">
           <div className="flex items-baseline font-ui text-ui-sm">
-            <span className="min-w-0 flex-1 truncate text-ink-strong">{COMMANDER_SKILL_DEFINITIONS[activeId]?.name ?? activeId} {ROMAN[activeLevel]}</span>
+            <span className="min-w-0 flex-1 truncate text-ink-strong">{COMMANDER_SKILL_DEFINITIONS[activeId]?.name ?? activeId} {activeLevel}</span>
             <span className="font-num text-ui-xs text-cyan-300">{formatTrainingEta(activeRemaining)}</span>
           </div>
           <Meter value={activeTotal > 0 ? 1 - activeRemaining / activeTotal : 0} label="Command training progress" />
@@ -72,7 +60,7 @@ function CommanderTraining({ commander }: { commander: PilotInstance }) {
         <ol className="flex flex-col gap-1">
           {waiting.map(({ entry, index }) => (
             <li key={`${entry.skillId}-${entry.targetLevel}-${index}`} className="flex items-center gap-2 rounded-lg border border-surface-600/50 px-2.5 py-1 font-ui text-ui-sm">
-              <span className="min-w-0 flex-1 truncate text-ink">{COMMANDER_SKILL_DEFINITIONS[entry.skillId]?.name ?? entry.skillId} {ROMAN[entry.targetLevel]}</span>
+              <span className="min-w-0 flex-1 truncate text-ink">{COMMANDER_SKILL_DEFINITIONS[entry.skillId]?.name ?? entry.skillId} {entry.targetLevel}</span>
               <span className="font-num text-ui-xs text-ink-muted">{formatTrainingEta(commanderSkillEtaSeconds(commander, entry.skillId, entry.targetLevel))}</span>
               <IconButton label="Remove from command training" onClick={() => removeSkill(commander.id, index)}>
                 <CloseIcon />
@@ -95,7 +83,7 @@ function CommanderTraining({ commander }: { commander: PilotInstance }) {
               <LevelBoxes level={level} training={activeId === definition.id ? level + 1 : null} label={definition.name} />
               {planned < 5 ? (
                 <ActionButton size="sm" onClick={() => queueSkill(commander.id, definition.id, next)}>
-                  {`Train ${ROMAN[next]}`}
+                  {`Train ${next}`}
                 </ActionButton>
               ) : (
                 <span className="w-16 text-right text-ink-subtle">{level >= 5 ? 'Maxed' : 'Planned'}</span>
@@ -164,7 +152,7 @@ function DoctrineSection({ fleet, state }: { fleet: PlayerFleet; state: GameStat
   const suggested = suggestDoctrine(ships);
   const moving = fleet.fleetOrder !== null;
   return (
-    <DetailSection title="Doctrine" trailing={moving ? 'locked while moving' : undefined}>
+    <DetailSection title="Fighting style" trailing={moving ? 'locked while moving' : undefined}>
       <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
         {(Object.keys(DOCTRINE_DEFINITIONS) as FleetDoctrine[]).map(doctrine => {
           const definition = DOCTRINE_DEFINITIONS[doctrine];
@@ -214,7 +202,7 @@ function ShipsSection({ fleet, state }: { fleet: PlayerFleet; state: GameState }
           return (
             <li key={ship.id} className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2.5 font-ui text-ui-sm">
-                {hull && <HullGlyph shipClass={hull.shipClass} status="active" size={30} />}
+                {hull && <HullArt shipClass={hull.shipClass} width={44} />}
                 <span className="min-w-0 flex-1 truncate text-ink-strong">{shipName(ship)}</span>
                 {ship.hullDamage > 0 && <span className="font-num text-ui-2xs text-amber-300">hull {Math.round(100 - ship.hullDamage)}%</span>}
                 {stationary && <ActionButton size="sm" tone="ghost" onClick={() => removeShip(fleet.id, ship.id)}>To reserve</ActionButton>}
@@ -238,14 +226,11 @@ function ShipsSection({ fleet, state }: { fleet: PlayerFleet; state: GameState }
   );
 }
 
-function FleetAdmin({ fleet, state, onDisbanded }: { fleet: PlayerFleet; state: GameState; onDisbanded: () => void }) {
-  const moveFleet = useGameStore(s => s.movePlayerFleet);
+/** <summary>The disband confirmation for a fleet: what happens to its ships and wings, why it cannot be done yet when it cannot, and the buttons to disband or keep it.</summary> */
+export function DisbandFleet({ fleet, onDisbanded, onCancel }: { fleet: PlayerFleet; onDisbanded: () => void; onCancel: () => void }) {
   const disband = useGameStore(s => s.disbandPlayerFleet);
   const systemName = useSystemName();
-  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const order = Object.keys(state.systems.fleet.fleets);
-  const index = order.indexOf(fleet.id);
   const dispatched = fleet.wings.filter(wing => wing.isDispatched).length;
   const blocked = fleet.fleetOrder
     ? 'The fleet is moving. Stop it first.'
@@ -260,6 +245,28 @@ function FleetAdmin({ fleet, state, onDisbanded }: { fleet: PlayerFleet; state: 
   };
 
   return (
+    <div className="flex flex-col gap-2 rounded-xl border border-rose-400/35 bg-rose-400/[0.05] p-3.5">
+      <p className="font-ui text-ui-sm text-ink-strong">Disband {fleet.name}?</p>
+      <p className="font-ui text-ui-xs text-ink-muted">
+        {fleet.shipIds.length > 0
+          ? `Its ${fleet.shipIds.length} ${fleet.shipIds.length === 1 ? 'ship goes' : 'ships go'} to the reserve in ${systemName(fleet.currentSystemId)}, and its ${fleet.wings.length} ${fleet.wings.length === 1 ? 'wing is' : 'wings are'} removed.`
+          : 'The fleet has no ships, so nothing else changes.'}
+      </p>
+      {(blocked || error) && <p className="font-ui text-ui-xs text-amber-300">{blocked ?? error}</p>}
+      <div className="flex gap-2">
+        <ActionButton size="sm" tone="danger" disabled={!!blocked} onClick={confirm}>Disband</ActionButton>
+        <ActionButton size="sm" tone="ghost" onClick={onCancel}>Keep fleet</ActionButton>
+      </div>
+    </div>
+  );
+}
+
+function FleetAdmin({ fleet, state }: { fleet: PlayerFleet; state: GameState }) {
+  const moveFleet = useGameStore(s => s.movePlayerFleet);
+  const order = Object.keys(state.systems.fleet.fleets);
+  const index = order.indexOf(fleet.id);
+  if (order.length <= 1) return null;
+  return (
     <DetailSection title="Fleet">
       {order.length > 1 && (
         <div className="flex items-center gap-2 font-ui text-ui-xs text-ink-muted">
@@ -268,29 +275,12 @@ function FleetAdmin({ fleet, state, onDisbanded }: { fleet: PlayerFleet; state: 
           <ActionButton size="sm" tone="ghost" disabled={index >= order.length - 1} onClick={() => moveFleet(fleet.id, 'down')}>Move down</ActionButton>
         </div>
       )}
-      {!confirming ? (
-        <ActionButton size="sm" tone="danger" className="self-start" onClick={() => { setConfirming(true); setError(null); }}>Disband fleet</ActionButton>
-      ) : (
-        <div className="flex flex-col gap-2 rounded-xl border border-rose-400/35 bg-rose-400/[0.05] p-3.5">
-          <p className="font-ui text-ui-sm text-ink-strong">Disband {fleet.name}?</p>
-          <p className="font-ui text-ui-xs text-ink-muted">
-            {fleet.shipIds.length > 0
-              ? `Its ${fleet.shipIds.length} ${fleet.shipIds.length === 1 ? 'ship goes' : 'ships go'} to the reserve in ${systemName(fleet.currentSystemId)}, and its ${fleet.wings.length} ${fleet.wings.length === 1 ? 'wing is' : 'wings are'} removed.`
-              : 'The fleet has no ships, so nothing else changes.'}
-          </p>
-          {(blocked || error) && <p className="font-ui text-ui-xs text-amber-300">{blocked ?? error}</p>}
-          <div className="flex gap-2">
-            <ActionButton size="sm" tone="danger" disabled={!!blocked} onClick={confirm}>Disband</ActionButton>
-            <ActionButton size="sm" tone="ghost" onClick={() => setConfirming(false)}>Keep fleet</ActionButton>
-          </div>
-        </div>
-      )}
     </DetailSection>
   );
 }
 
-/** <summary>The Command tab of a fleet's setup: its commander and command training, doctrine, ship roles, list position and disbanding.</summary> */
-export function FleetCommandView({ fleetId, onDisbanded }: { fleetId: string; onDisbanded: () => void }) {
+/** <summary>The Command tab of a fleet's page: its commander and command training, doctrine, ship roles and list position.</summary> */
+export function FleetCommandView({ fleetId }: { fleetId: string }) {
   const state = useGameStore(s => s.state);
   const fleet = state.systems.fleet.fleets[fleetId];
   if (!fleet) return null;
@@ -299,7 +289,7 @@ export function FleetCommandView({ fleetId, onDisbanded }: { fleetId: string; on
       <CommanderSection fleet={fleet} state={state} />
       <DoctrineSection fleet={fleet} state={state} />
       <ShipsSection fleet={fleet} state={state} />
-      <FleetAdmin fleet={fleet} state={state} onDisbanded={onDisbanded} />
+      <FleetAdmin fleet={fleet} state={state} />
     </div>
   );
 }

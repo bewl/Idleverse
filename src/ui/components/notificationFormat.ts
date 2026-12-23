@@ -1,5 +1,7 @@
 import type { NotificationEntry } from '@/types/game.types';
 import type { InboxView } from '@/stores/uiStore';
+import { systemById } from '@/game/galaxy/jumpGraph';
+import { generateGalaxy } from '@/game/galaxy/galaxy.gen';
 
 /** <summary>The messages a given inbox view shows.</summary> */
 export function filterNotifications(entries: NotificationEntry[], view: InboxView, showArchived: boolean): NotificationEntry[] {
@@ -15,6 +17,12 @@ export function filterNotifications(entries: NotificationEntry[], view: InboxVie
 /** <summary>Messages not yet read or archived.</summary> */
 export function getUnreadNotificationCount(entries: NotificationEntry[]): number {
   return entries.filter(entry => !entry.archivedAt && !entry.readAt).length;
+}
+
+/** <summary>The system a message is about, or null when it is not about one system.</summary> */
+export function notificationPlace(entry: NotificationEntry, seed: number): string | null {
+  if (entry.focusTarget?.entityType !== 'system') return null;
+  return systemById(generateGalaxy(seed), entry.focusTarget.entityId)?.name ?? null;
 }
 
 /** <summary>How long ago a message arrived, as 12s, 4m, 3h or 2d ago.</summary> */

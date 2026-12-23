@@ -94,7 +94,7 @@ Documents every implemented gameplay system:
 - Asteroid Mining
 - Reprocessing
 - Manufacturing
-- Skills
+- Licences and skill trees
 - Market
 - Galaxy & Fleet Navigation
 - Fleet Management

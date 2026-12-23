@@ -31,9 +31,11 @@ function moveFleet(state: GameState, systemId: string): GameState {
 }
 
 describe('leads', () => {
-  it('suggests nothing while the starter fleet is busy mining at HQ', () => {
+  it('suggests no fleet orders while the starter fleet is busy mining at HQ, only the Broker seat licence', () => {
     const state = fresh();
-    expect(selectLeads(state, generateGalaxy(state.galaxy.seed))).toEqual([]);
+    state.resources.credits = 50_000;
+    const leads = selectLeads(state, generateGalaxy(state.galaxy.seed));
+    expect(leads.map(lead => lead.order)).toEqual([{ type: 'licence', id: 'broker-seat', step: 1 }]);
   });
 
   it('suggests mining a free belt for an idle wing, and the order it gives is accepted by the game', () => {
@@ -61,7 +63,7 @@ describe('leads', () => {
     const state = idle(fresh());
     const systems = generateGalaxy(state.galaxy.seed);
     const range = travelProfile(state, FLEET).jumpRangeLY;
-    const reach = jumpsFrom(systems, state.galaxy.currentSystemId, range, state.galaxy.seed);
+    const reach = jumpsFrom(systems, state.galaxy.currentSystemId, range);
     const usable = (systemId: string) => getSystemById(state.galaxy.seed, systemId).bodies
       .flatMap(body => beltDeposits(state, systemId, body))
       .some(deposit => deposit.status === 'free' || deposit.status === 'mining');
@@ -83,7 +85,7 @@ describe('leads', () => {
     const state = fresh();
     const systems = generateGalaxy(state.galaxy.seed);
     const range = travelProfile(state, FLEET).jumpRangeLY;
-    const reach = jumpsFrom(systems, state.galaxy.currentSystemId, range, state.galaxy.seed);
+    const reach = jumpsFrom(systems, state.galaxy.currentSystemId, range);
     const away = systems.find(system => reach.get(system.id) === 1);
     if (!away) throw new Error('no neighbour system');
     moveFleet(state, away.id);
@@ -105,9 +107,9 @@ describe('leads', () => {
     expect(selectLeads(state, generateGalaxy(state.galaxy.seed)).filter(lead => lead.fleetId === FLEET)).toEqual([]);
   });
 
-  it('offers no trade lead before Trade III', () => {
+  it('offers no trade lead without the Trade routes licence', () => {
     const state = idle(fresh());
-    state.systems.skills.levels['trade'] = 2;
+    state.licences = { 'broker-seat': 1 };
     for (const system of generateGalaxy(state.galaxy.seed).slice(0, 40)) state.galaxy.visitedSystems[system.id] = true;
     expect(selectLeads(state, generateGalaxy(state.galaxy.seed), new Set(), 20).some(lead => lead.kind === 'trade')).toBe(false);
   });

@@ -168,29 +168,29 @@ export function getCorpHqBonus(station: StationDefinition | null): CorpHqBonus |
     case 'concordat':
       return {
         id: 'concordat-industrial-charter',
-        label: 'Concordat Industrial Charter',
-        description: '+10% manufacturing speed while this station is your Corp HQ.',
+        label: 'Authority Industrial Charter',
+        description: '+10% manufacturing speed while this station is your HQ.',
         manufacturingSpeedBonus: 0.10,
       };
     case 'veldris':
       return {
         id: 'veldris-extraction-license',
         label: 'Veldris Extraction License',
-        description: '+15% mining yield in Veldris-controlled systems while this station is your Corp HQ.',
+        description: '+15% mining yield in Veldris-controlled systems while this station is your HQ.',
         miningYieldInFactionTerritory: { factionId: 'veldris', bonus: 0.15 },
       };
     case 'syndicate':
       return {
         id: 'syndicate-salvage-channel',
-        label: 'Syndicate Salvage Channel',
-        description: '+20% combat loot quality while this station is your Corp HQ.',
+        label: 'Cartel Salvage Channel',
+        description: '+20% combat loot quality while this station is your HQ.',
         combatLootQualityMultiplier: 1.2,
       };
     case 'covenant':
       return {
         id: 'covenant-trade-accord',
-        label: 'Covenant Trade Accord',
-        description: '+10% market sell price while this station is your Corp HQ.',
+        label: 'Longroad Trade Accord',
+        description: '+10% market sell price while this station is your HQ.',
         marketSellPriceBonus: 0.10,
       };
     default:
@@ -234,8 +234,8 @@ export const REP_EVENTS = {
   DESTROY_FACTION_SHIP: -100,
   /** Smuggle past a faction patrol. */
   CONTRABAND_RUN: -25,
-  /** Syndicate-specific: complete a black-market delivery. */
+  /** Cartel-specific: complete a black-market delivery. */
   SYNDICATE_DELIVERY: 75,
-  /** Explore and share data with Covenant scouts. */
+  /** Explore and share data with Longroad scouts. */
   COVENANT_SCAN_SHARE: 30,
 } as const;

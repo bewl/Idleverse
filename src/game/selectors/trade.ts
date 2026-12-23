@@ -1,13 +1,21 @@
-import type { GameState, TradeRoute } from '@/types/game.types';
+import { closedToTrade, priceSpan } from '@/game/paths/charter.rules';
+import { sellableUnits } from '@/game/paths/bound';
+import { nextLineRun } from '@/game/paths/supplyLines';
+import type { GameState, TradeRoute, TradeRouteHealth } from '@/types/game.types';
+import { cargoSkillsOf } from '@/game/systems/fleet/shipSkills';
 import type { StarSystem } from '@/types/galaxy.types';
+import { systemById } from '@/game/galaxy/jumpGraph';
 import { findRoute } from '@/game/galaxy/route.logic';
-import { MARKET_GROUPS } from '@/game/selectors/market';
-import { availableStock, getDemandMultiplier, getLocalPrice, getMarketProfile, industryOutputShare } from '@/game/systems/market/market.logic';
+import { MARKET_GROUPS, isRouteGroup } from '@/game/selectors/market';
+import { availableStock, localLean, getLocalPrice, getMarketProfile, industryOutputShare } from '@/game/systems/market/market.logic';
+import { npcMarketShift } from '@/game/systems/market/npcTrade';
 import { clampLocalPrice, stockPriceFactor } from '@/game/systems/market/marketStock';
 import { unitsThatFit } from '@/game/resources/cargoVolume';
+import { postStash, postStashRoom, stashPostAt } from '@/game/systems/factions/posts';
 import { BASE_SHIP_CARGO_M3 } from '@/game/balance/constants';
 import { estimatePathSeconds } from '@/game/systems/fleet/fleet.orders';
 import { MANUFACTURING_RECIPES } from '@/game/systems/manufacturing/manufacturing.config';
+import { runBonuses } from '@/game/tree/traderRules';
 import {
   BASE_FLEET_JUMP_RANGE_LY,
   computeFleetCargoCapacity,
@@ -27,7 +35,7 @@ export interface TravelProfile {
   warpMultiplier: number;
 }
 
-/** <summary>The two markets a run joins: how much the buy system makes and the sell system uses, how their industry is running, and what your other routes already move through them. A fixed price stands in for an end whose market the route does not touch, such as the corp's own stock at HQ.</summary> */
+/** <summary>The two markets a run joins: how much the buy system makes and the sell system uses, where their stock settles as a share of normal with local industry and NPC trade counted in, and what your other routes already move through them. A fixed price stands in for an end whose market the route does not touch, such as the corporation's own stock at HQ.</summary> */
 export interface LaneMarket {
   basePrice: number;
   buyLean: number;
@@ -40,6 +48,12 @@ export interface LaneMarket {
   sellTargetShare: number;
   fixedBuyPrice?: number;
   fixedSellPrice?: number;
+  /** <summary>How far prices swing from base where it buys; missing means the usual 40%.</summary> */
+  buySpan?: number;
+  /** <summary>How far prices swing from base where it sells; missing means the usual 40%.</summary> */
+  sellSpan?: number;
+  /** <summary>The share skills add to the run's profit, counted in what it sells for.</summary> */
+  gain?: number;
 }
 
 /** <summary>The same run with its cargo kept at HQ for industry instead of sold there: it leaves HQ's market alone, so it can carry more.</summary> */
@@ -79,15 +93,24 @@ export interface TradeLane {
   routeId: string;
   path: string[];
   enabled: boolean;
+  /** <summary>How the route's next run looked when last judged; missing before its first judgement.</summary> */
+  health?: TradeRouteHealth;
 }
 
 /** <summary>What a trade route's fleet is doing right now.</summary> */
-export type TradeRouteStatus = 'paused' | 'no-fleet' | 'positioning' | 'hauling' | 'returning' | 'sold-out' | 'no-goods' | 'short-on-isk' | 'loading';
+export type TradeRouteStatus = 'paused' | 'paused-loss' | 'no-fleet' | 'positioning' | 'hauling' | 'returning' | 'sold-out' | 'no-goods' | 'short-on-isk' | 'loading' | 'post-down' | 'storage-empty' | 'storage-full' | 'closed-region' | 'waiting-prices' | 'building';
+
+/** <summary>The stock a market settles at, as a share of normal, with local industry and NPC trade counted in.</summary> */
+export function settlingShare(state: GameState, resourceId: string, systemId: string): number {
+  const profile = getMarketProfile(state, resourceId, systemId);
+  return Math.max(0.1, industryOutputShare(state, resourceId, systemId, profile) + npcMarketShift(state, profile, systemId, resourceId).share);
+}
 
 const pathCache = new Map<string, string[] | null>();
 const PATH_CACHE_LIMIT = 4000;
 
-function cachedPath(seed: number, systems: StarSystem[], fromId: string, toId: string, jumpRangeLY: number): string[] | null {
+/** <summary>The shortest path between two systems at a jump range, remembered between calls; null when there is none.</summary> */
+export function cachedPath(seed: number, systems: StarSystem[], fromId: string, toId: string, jumpRangeLY: number): string[] | null {
   const key = `${seed}|${jumpRangeLY}|${fromId}|${toId}`;
   const hit = pathCache.get(key);
   if (hit !== undefined) return hit;
@@ -98,12 +121,12 @@ function cachedPath(seed: number, systems: StarSystem[], fromId: string, toId: s
   return path;
 }
 
-/** <summary>Every good that can be traded between systems: anything with a market price except hulls, in market order.</summary> */
+/** <summary>Every good that can be traded between systems: anything with a market price except hulls and research cores, in market order.</summary> */
 export function tradeGoodIds(prices: Record<string, number>): string[] {
   const seen = new Set<string>();
   const ids: string[] = [];
   for (const group of MARKET_GROUPS) {
-    if (group.id === 'hulls') continue;
+    if (!isRouteGroup(group.id)) continue;
     for (const id of group.ids) {
       if (seen.has(id) || (prices[id] ?? 0) <= 0) continue;
       seen.add(id);
@@ -133,8 +156,12 @@ export function priceLeanBySystem(state: GameState, resourceId: string, systems:
   return leans;
 }
 
+function withGain(market: LaneMarket, buy: number, sell: number): number {
+  return market.gain && sell > buy ? sell + (sell - buy) * market.gain : sell;
+}
+
 /**
- * <summary>The buy and sell prices a lane settles at while routes keep moving goods through it. Taking goods out keeps the buy system's stock below normal, by the share of its production taken; delivering keeps the sell system's above normal, by the share of its use supplied.</summary>
+ * <summary>The buy and sell prices a lane settles at while routes keep moving goods through it. Taking goods out keeps the buy system's stock below normal, by the share of its production taken; delivering keeps the sell system's above normal, by the share of its use supplied. The sell price counts in what skills add to the profit.</summary>
  * <param name="flowPerHour">Units per hour the route being judged would carry, on top of what other routes already move.</param>
  */
 export function settledPrices(market: LaneMarket, flowPerHour: number): { buy: number; sell: number } {
@@ -142,15 +169,14 @@ export function settledPrices(market: LaneMarket, flowPerHour: number): { buy: n
   const added = flowPerHour + market.addedPerHour;
   const buyShare = market.buyTargetShare - taken / Math.max(1e-9, market.producesPerHour);
   const sellShare = market.sellTargetShare + added / Math.max(1e-9, market.usesPerHour);
-  return {
-    buy: market.fixedBuyPrice ?? clampLocalPrice(market.basePrice, market.basePrice * market.buyLean * stockPriceFactor(buyShare)),
-    sell: market.fixedSellPrice ?? clampLocalPrice(market.basePrice, market.basePrice * market.sellLean * stockPriceFactor(sellShare)),
-  };
+  const buy = market.fixedBuyPrice ?? clampLocalPrice(market.basePrice, market.basePrice * market.buyLean * stockPriceFactor(buyShare), market.buySpan);
+  const sell = market.fixedSellPrice ?? clampLocalPrice(market.basePrice, market.basePrice * market.sellLean * stockPriceFactor(sellShare), market.sellSpan);
+  return { buy, sell: withGain(market, buy, sell) };
 }
 
 /**
  * <summary>The flow per hour that earns the most once both markets settle.</summary>
- * <param name="maxFlowPerHour">The most the route can carry per hour, from its hold, its ISK and what the buy system makes.</param>
+ * <param name="maxFlowPerHour">The most the route can carry per hour, from its hold, its marks and what the buy system makes.</param>
  * <returns>Units per hour; 0 when no flow makes money.</returns>
  */
 export function bestFlowPerHour(market: LaneMarket, maxFlowPerHour: number): number {
@@ -184,7 +210,7 @@ export function settledRunProfit(opportunity: Pick<TradeOpportunity, 'market' | 
 }
 
 /**
- * <summary>Units per hour each market already gives up to or takes from your enabled routes, keyed "system|good".</summary>
+ * <summary>Units per hour each market already gives up to or takes from your enabled routes, keyed "system|good". A route about to change counts at its new run.</summary>
  * <param name="exceptFleetId">A fleet whose route is left out, or null.</param>
  */
 export function routeFlows(state: GameState, systems: StarSystem[], exceptFleetId: string | null = null): Map<string, { taken: number; added: number }> {
@@ -194,15 +220,16 @@ export function routeFlows(state: GameState, systems: StarSystem[], exceptFleetI
     entry[field] += amount;
     flows.set(key, entry);
   };
-  for (const route of state.systems.fleet.tradeRoutes ?? []) {
-    if (!route.enabled || route.fleetId === exceptFleetId) continue;
+  for (const current of state.systems.fleet.tradeRoutes ?? []) {
+    if (!current.enabled || current.fleetId === exceptFleetId) continue;
+    const route = current.nextRun ? { ...current, ...current.nextRun } : current;
     const profile = travelProfile(state, route.fleetId);
     const path = cachedPath(state.galaxy.seed, systems, route.fromSystemId, route.toSystemId, profile.jumpRangeLY);
     if (!path) continue;
     const roundTripSeconds = Math.max(1, 2 * estimatePathSeconds(state, path, profile.warpMultiplier, systems));
     const flow = (route.amountPerRun * 3600) / roundTripSeconds;
-    if (route.mode !== 'export') bump(`${route.fromSystemId}|${route.resourceId}`, 'taken', flow);
-    if (route.mode !== 'import') bump(`${route.toSystemId}|${route.resourceId}`, 'added', flow);
+    if (route.mode !== 'export' && !route.pickFromPost) bump(`${route.fromSystemId}|${route.resourceId}`, 'taken', flow);
+    if (route.mode !== 'import' && !route.dropAtPost) bump(`${route.toSystemId}|${route.resourceId}`, 'added', flow);
   }
   return flows;
 }
@@ -213,12 +240,12 @@ export function travelProfile(state: GameState, fleetId: string | null): TravelP
   if (!fleet) return { jumpRangeLY: BASE_FLEET_JUMP_RANGE_LY, warpMultiplier: 1 };
   return {
     jumpRangeLY: Math.max(fleet.maxJumpRangeLY, computeFleetJumpRange(state, fleet.shipIds)),
-    warpMultiplier: getFleetTransitWarpMultiplier(state, fleet.shipIds, fleet),
+    warpMultiplier: getFleetTransitWarpMultiplier(state, fleet.shipIds, fleet, true),
   };
 }
 
 /**
- * <summary>The most profitable runs from one system to the other visited systems, ranked by the ISK per hour a route earns once both markets settle. Each run is sized for the flow that earns the most, within what the buy system makes, the hold and the ISK on hand, and counts what your other routes already move through the same markets.</summary>
+ * <summary>The most profitable runs from one system to the other visited systems, ranked by the marks per hour a route earns once both markets settle. Each run is sized for the flow that earns the most, within what the buy system makes, the hold and the marks on hand, and counts what your other routes already move through the same markets.</summary>
  * <param name="fleetId">The fleet whose range, speed and hold set the runs, or null for one base ship with no bonuses.</param>
  * <param name="limit">How many runs to return.</param>
  * <param name="only">Limits the search to one destination, or to some goods. With a destination, runs that only pay when the cargo is kept at HQ are included too.</param>
@@ -233,16 +260,18 @@ export function tradeOpportunities(
   only: { toSystemId?: string; goodIds?: ReadonlySet<string> } = {},
 ): TradeOpportunity[] {
   const visited = state.galaxy.visitedSystems ?? {};
-  const destinations = systems.filter(system => system.id !== fromSystemId && visited[system.id] && (!only.toSystemId || system.id === only.toSystemId));
+  const target = only.toSystemId ? systemById(systems, only.toSystemId) : undefined;
+  const destinations = (only.toSystemId ? target ? [target] : [] : systems).filter(system => system.id !== fromSystemId && visited[system.id]);
   if (destinations.length === 0) return [];
 
   const profile = travelProfile(state, fleetId);
   const fleet = fleetId ? state.systems.fleet.fleets[fleetId] : undefined;
-  const capacity = fleet ? computeFleetCargoCapacity(fleet, state.systems.fleet.ships) : BASE_SHIP_CARGO_M3;
+  const capacity = fleet ? computeFleetCargoCapacity(fleet, state.systems.fleet.ships, cargoSkillsOf(state)) : BASE_SHIP_CARGO_M3;
   const credits = state.resources['credits'] ?? 0;
   const prices = state.systems.market.prices;
 
   const flows = routeFlows(state, systems, fleetId);
+  const bonusOf = runBonuses(state, fleetId);
   const seed = state.galaxy.seed;
   const hqSystemId = state.systems.factions.homeStationSystemId;
 
@@ -252,16 +281,17 @@ export function tradeOpportunities(
       resourceId,
       basePrice: prices[resourceId] ?? 0,
       buyPrice: getLocalPrice(state, resourceId, fromSystemId),
-      buyLean: getDemandMultiplier(seed, fromSystemId, resourceId),
+      buyLean: localLean(state, fromSystemId, resourceId),
       producesPerHour: getMarketProfile(state, resourceId, fromSystemId).producesPerHour,
       stock: availableStock(state, resourceId, fromSystemId),
-      buyTargetShare: industryOutputShare(state, resourceId, fromSystemId),
+      buyTargetShare: settlingShare(state, resourceId, fromSystemId),
       takenPerHour: flows.get(`${fromSystemId}|${resourceId}`)?.taken ?? 0,
       cargoUnits: unitsThatFit(capacity, resourceId),
     }))
     .filter(good => good.buyPrice > 0 && good.cargoUnits > 0 && good.stock >= 1);
 
   const runs: TradeOpportunity[] = [];
+  const best: number[] = [];
   for (const destination of destinations) {
     const path = cachedPath(seed, systems, fromSystemId, destination.id, profile.jumpRangeLY);
     if (!path) continue;
@@ -273,23 +303,31 @@ export function tradeOpportunities(
       const market: LaneMarket = {
         basePrice: good.basePrice,
         buyLean: good.buyLean,
-        sellLean: getDemandMultiplier(seed, destination.id, good.resourceId),
+        sellLean: localLean(state, destination.id, good.resourceId),
+        buySpan: priceSpan(state, fromSystemId),
+        sellSpan: priceSpan(state, destination.id),
         producesPerHour: good.producesPerHour,
         usesPerHour: getMarketProfile(state, good.resourceId, destination.id).usesPerHour,
         takenPerHour: good.takenPerHour,
         addedPerHour: flows.get(`${destination.id}|${good.resourceId}`)?.added ?? 0,
         buyTargetShare: good.buyTargetShare,
-        sellTargetShare: industryOutputShare(state, good.resourceId, destination.id),
+        sellTargetShare: settlingShare(state, good.resourceId, destination.id),
+        gain: bonusOf({ resourceId: good.resourceId, fromSystemId, toSystemId: destination.id }),
       };
       const maxFlow = Math.min(
         good.producesPerHour * (good.buyTargetShare - 0.05) - good.takenPerHour,
         good.cargoUnits * perHour,
         Math.floor(credits / good.buyPrice) * perHour,
       );
+      if (only.toSystemId === undefined && best.length >= limit && destination.id !== hqSystemId) {
+        const untouched = settledPrices(market, 0);
+        const mostFlow = Math.min(maxFlow + perHour, good.cargoUnits * perHour);
+        if (mostFlow * (untouched.sell - untouched.buy) <= best[best.length - 1]) continue;
+      }
       const sizeFor = (lane: LaneMarket) => Math.min(good.cargoUnits, Math.floor(good.stock), Math.round(bestFlowPerHour(lane, maxFlow) / perHour));
       let importRun: ImportRun | undefined;
       if (destination.id === hqSystemId) {
-        const kept: LaneMarket = { ...market, fixedSellPrice: sellPrice };
+        const kept: LaneMarket = { ...market, fixedSellPrice: sellPrice, gain: 0 };
         const keptAmount = sizeFor(kept);
         if (keptAmount > 0) {
           const keptProfit = (sellPrice - settledPrices(kept, keptAmount * perHour).buy) * keptAmount;
@@ -301,6 +339,9 @@ export function tradeOpportunities(
       const settled = settledPrices(market, flowPerHour);
       const steady = amount > 0 ? settled.sell - settled.buy : 0;
       if ((amount <= 0 || steady <= 0) && !importRun) continue;
+      best.push(steady * amount * perHour);
+      best.sort((x, y) => y - x);
+      best.length = Math.min(best.length, limit);
       runs.push({
         resourceId: good.resourceId,
         fromSystemId,
@@ -309,13 +350,13 @@ export function tradeOpportunities(
         hops: path.length - 1,
         buyPrice: good.buyPrice,
         sellPrice,
-        marginPerUnit: sellPrice - good.buyPrice,
+        marginPerUnit: withGain(market, good.buyPrice, sellPrice) - good.buyPrice,
         steadyMarginPerUnit: steady,
         amount,
         cargoUnits: good.cargoUnits,
         market,
         flowPerHour,
-        firstRunProfit: (sellPrice - good.buyPrice) * amount,
+        firstRunProfit: (withGain(market, good.buyPrice, sellPrice) - good.buyPrice) * amount,
         profitPerRun: steady * amount,
         roundTripSeconds,
         iskPerHour: steady * amount * perHour,
@@ -332,9 +373,9 @@ export function tradeOpportunities(
 }
 
 /**
- * <summary>The best places to sell goods the corp holds at HQ, ranked by the ISK per hour a route earns over selling them at HQ, once the sell system's market settles.</summary>
+ * <summary>The best places to sell goods the corporation holds at HQ, ranked by the marks per hour a route earns over selling them at HQ, once the sell system's market settles.</summary>
  * <param name="fleetId">The fleet whose range, speed and hold set the runs, or null for one base ship with no bonuses.</param>
- * <returns>Export runs, best first; empty when the corp has no HQ, holds nothing tradeable, or nothing sells for more elsewhere.</returns>
+ * <returns>Export runs, best first; empty when the corporation has no HQ, holds nothing tradeable, or nothing sells for more elsewhere.</returns>
  */
 export function exportOpportunities(state: GameState, fleetId: string | null, systems: StarSystem[], limit = 4): TradeOpportunity[] {
   const hqSystemId = state.systems.factions.homeStationSystemId;
@@ -344,9 +385,10 @@ export function exportOpportunities(state: GameState, fleetId: string | null, sy
   if (destinations.length === 0) return [];
   const profile = travelProfile(state, fleetId);
   const fleet = fleetId ? state.systems.fleet.fleets[fleetId] : undefined;
-  const capacity = fleet ? computeFleetCargoCapacity(fleet, state.systems.fleet.ships) : BASE_SHIP_CARGO_M3;
+  const capacity = fleet ? computeFleetCargoCapacity(fleet, state.systems.fleet.ships, cargoSkillsOf(state)) : BASE_SHIP_CARGO_M3;
   const prices = state.systems.market.prices;
   const flows = routeFlows(state, systems, fleetId);
+  const bonusOf = runBonuses(state, fleetId);
   const seed = state.galaxy.seed;
 
   const goods = tradeGoodIds(prices)
@@ -370,14 +412,16 @@ export function exportOpportunities(state: GameState, fleetId: string | null, sy
       const market: LaneMarket = {
         basePrice: prices[good.resourceId] ?? 0,
         buyLean: 1,
-        sellLean: getDemandMultiplier(seed, destination.id, good.resourceId),
+        sellLean: localLean(state, destination.id, good.resourceId),
+        sellSpan: priceSpan(state, destination.id),
         producesPerHour: 1,
         usesPerHour: getMarketProfile(state, good.resourceId, destination.id).usesPerHour,
         takenPerHour: 0,
         addedPerHour: flows.get(`${destination.id}|${good.resourceId}`)?.added ?? 0,
         buyTargetShare: 1,
-        sellTargetShare: industryOutputShare(state, good.resourceId, destination.id),
+        sellTargetShare: settlingShare(state, good.resourceId, destination.id),
         fixedBuyPrice: good.homePrice,
+        gain: bonusOf({ resourceId: good.resourceId, fromSystemId: hqSystemId, toSystemId: destination.id }),
       };
       const amount = Math.min(good.cargoUnits, good.held, Math.round(bestFlowPerHour(market, good.cargoUnits * perHour) / perHour));
       if (amount <= 0) continue;
@@ -392,13 +436,13 @@ export function exportOpportunities(state: GameState, fleetId: string | null, sy
         hops: path.length - 1,
         buyPrice: good.homePrice,
         sellPrice,
-        marginPerUnit: sellPrice - good.homePrice,
+        marginPerUnit: withGain(market, good.homePrice, sellPrice) - good.homePrice,
         steadyMarginPerUnit: steady,
         amount,
         cargoUnits: good.cargoUnits,
         market,
         flowPerHour: amount * perHour,
-        firstRunProfit: (sellPrice - good.homePrice) * amount,
+        firstRunProfit: (withGain(market, good.homePrice, sellPrice) - good.homePrice) * amount,
         profitPerRun: steady * amount,
         roundTripSeconds,
         iskPerHour: steady * amount * perHour,
@@ -410,7 +454,7 @@ export function exportOpportunities(state: GameState, fleetId: string | null, sy
   return runs.sort((a, b) => b.iskPerHour - a.iskPerHour).slice(0, limit);
 }
 
-/** <summary>Goods the corp's queued manufacturing jobs still consume at HQ.</summary> */
+/** <summary>Goods the corporation's queued manufacturing jobs still consume at HQ.</summary> */
 export function goodsNeededAtHq(state: GameState): Set<string> {
   const needed = new Set<string>();
   for (const job of state.systems.manufacturing.queue ?? []) {
@@ -422,7 +466,7 @@ export function goodsNeededAtHq(state: GameState): Set<string> {
 }
 
 /**
- * <summary>The cheapest places to buy what the corp's queued manufacturing jobs need and bring it home, ranked by the ISK per hour a route saves over buying the same goods at HQ once the buy market settles.</summary>
+ * <summary>The cheapest places to buy what the corporation's queued manufacturing jobs need and bring it home, ranked by the marks per hour a route saves over buying the same goods at HQ once the buy market settles.</summary>
  * <returns>Import runs, best first; empty at HQ itself or when no queued job needs anything.</returns>
  */
 export function importOpportunities(state: GameState, fromSystemId: string, fleetId: string | null, systems: StarSystem[], limit = 3): TradeOpportunity[] {
@@ -447,29 +491,35 @@ export function tradeLanes(state: GameState, systems: StarSystem[]): TradeLane[]
   for (const route of state.systems.fleet.tradeRoutes ?? []) {
     const profile = travelProfile(state, route.fleetId);
     const path = cachedPath(state.galaxy.seed, systems, route.fromSystemId, route.toSystemId, profile.jumpRangeLY);
-    if (path) lanes.push({ routeId: route.id, path, enabled: route.enabled });
+    if (path) lanes.push({ routeId: route.id, path, enabled: route.enabled, health: route.health });
   }
   return lanes;
 }
 
 /** <summary>What a trade route's fleet is doing right now.</summary> */
 export function tradeRouteStatus(state: GameState, route: TradeRoute): TradeRouteStatus {
-  if (!route.enabled) return 'paused';
+  if (!route.enabled) return route.pausedForLoss ? 'paused-loss' : 'paused';
   const fleet = state.systems.fleet.fleets[route.fleetId];
   if (!fleet) return 'no-fleet';
-  if (route.inTransit > 0) return 'hauling';
+  if (route.inTransit === 0 && (closedToTrade(state, route.fromSystemId) || closedToTrade(state, route.toSystemId))) return 'closed-region';
+  if ((route.pickFromPost && !stashPostAt(state, route.fromSystemId)) || (route.dropAtPost && !stashPostAt(state, route.toSystemId))) return 'post-down';
+  if (route.inTransit > 0) {
+    const sink = route.dropAtPost && !fleet.fleetOrder && fleet.currentSystemId === route.toSystemId ? stashPostAt(state, route.toSystemId) : null;
+    return sink && postStashRoom(sink, route.resourceId) < 1 ? 'storage-full' : 'hauling';
+  }
+  if (route.recipeId && !fleet.fleetOrder && nextLineRun(state, route, route.plannedAt ?? 0).idle) return route.waitsForPrices ? 'waiting-prices' : 'building';
   if (fleet.fleetOrder) return route.totalRunsCompleted > 0 ? 'returning' : 'positioning';
   if (fleet.currentSystemId !== route.fromSystemId) return 'positioning';
-  if (route.mode === 'export') return (state.resources[route.resourceId] ?? 0) >= 1 ? 'loading' : 'no-goods';
+  if (route.pickFromPost) return postStash(stashPostAt(state, route.fromSystemId), route.resourceId).units >= 1 ? 'loading' : 'storage-empty';
+  if (route.mode === 'export') return sellableUnits(state, route.resourceId) >= 1 ? 'loading' : 'no-goods';
   const stock = Math.floor(availableStock(state, route.resourceId, route.fromSystemId));
   if (stock < 1) return 'sold-out';
-  const cost = getLocalPrice(state, route.resourceId, route.fromSystemId) * Math.min(route.amountPerRun, stock);
-  return (state.resources['credits'] ?? 0) < cost ? 'short-on-isk' : 'loading';
+  return (state.resources['credits'] ?? 0) < getLocalPrice(state, route.resourceId, route.fromSystemId) ? 'short-on-isk' : 'loading';
 }
 
 /**
  * <summary>A trade route's earnings rate, from its last completed run and its round-trip time.</summary>
- * <returns>ISK per hour, or null before the route has completed a run or when it has no reachable path.</returns>
+ * <returns>marks per hour, or null before the route has completed a run or when it has no reachable path.</returns>
  */
 export function tradeRouteIskPerHour(state: GameState, route: TradeRoute, systems: StarSystem[]): number | null {
   if (route.lastRunProfit === null) return null;

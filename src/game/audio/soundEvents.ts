@@ -25,10 +25,6 @@ export function playManufacturingComplete(count: number) {
   audioManager.playManufacturingComplete(count);
 }
 
-export function playSkillAdvance(count: number) {
-  audioManager.playSkillAdvance(count);
-}
-
 export function playAlert() {
   audioManager.playAlert();
 }

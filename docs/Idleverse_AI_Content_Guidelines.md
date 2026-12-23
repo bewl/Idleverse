@@ -30,6 +30,34 @@ This document should be referenced whenever generating:
 
 ---
 
+# Names and Words
+
+Displayed words live in `src/game/words.ts` (money and space levels) and in each system's config file. Internal ids keep their old spelling (`highsec`, `concordat`, `morphite`) and are never shown to the player.
+
+| Idea | What the player reads |
+|---|---|
+| Money | Marks, written `1,200 mk` and `mk/h` |
+| Security levels | Lit space, Dim space, Dark space; Lit, Dim, Dark where room is short |
+| Better versions | Standard and Advanced |
+| Module slots | Mount, System, Frame |
+| Sites | archives, ruins, hideouts, ore pockets; anything unscanned is a signal |
+| Player group | Corporation, never shortened |
+| Factions | Beacon Authority, Veldris Commission, Longroad Families, Blackglass Cartel |
+| Skill levels and licence steps | 1, 2, 3 |
+
+The idea behind them: people spread along lines of beacons. Space the beacons reach is Lit, and space they do not reach is Dark.
+
+Rules for new names:
+
+- Keep words any science fiction reader knows: warp, frigate, cruiser, shield, wormhole.
+- Do not use a term that belongs to one game or franchise.
+- Prefer two plain words that say what the thing does (Cargo Racks, Drive Jammer).
+- Roman numerals are for planets and belts only.
+
+`src/game/words.test.ts` fails when a retired word appears in displayed text.
+
+---
+
 # Universe Identity
 
 Idleverse is a **hard sci‑fi idle strategy game**.
@@ -73,7 +101,7 @@ Actual implemented systems:
 - Asteroid Mining
 - Ore Reprocessing
 - Manufacturing
-- Skills
+- Licences and skill trees
 - Market
 - Fleet Management
 - Fleet Combat
@@ -124,24 +152,24 @@ Resources follow the **actual tiered production chain** defined in `Idleverse_RE
 
 Examples:
 
-- Ferrock, Corite, Silisite, Platonite (highsec)
-- Darkstone, Hematite, Voidite (lowsec)
-- Arkonite, Crokitite (nullsec)
+- Ferrock, Corite, Silisite, Platonite (Lit space)
+- Darkstone, Hematite, Voidite (Dim space)
+- Brightspar, Anvilstone (Dark space)
 
 ### Tier 2 – Minerals
 
 Examples:
 
 - Ferrite, Silite, Vexirite (common)
-- Isorium, Noxium, Zyridium (mid-tier)
-- Megacite, Voidsteel (rare/nullsec)
+- Galvium, Cindrium, Lucidite (mid-tier)
+- Osmirite, Voidsteel (rare/Dark space)
 
 ### Tier 3 – Manufactured Components
 
 Examples:
 
 - Hull Plate, Thruster Node, Condenser Coil
-- Sensor Cluster, Mining Laser, Shield Emitter
+- Sensor Cluster, Laser Core, Shield Emitter
 
 ### Tier 4 – Ships
 
@@ -154,8 +182,8 @@ Examples:
 
 Examples:
 
-- Morphite, Zydrine (T2 ore/mineral)
-- Datacores (blueprint research inputs)
+- Shiftglass, Greenglass (Advanced ore/mineral)
+- Research cores (blueprint research inputs)
 
 ---
 
@@ -180,7 +208,7 @@ Improve output.
 
 Example:
 
-Mining Laser Optimization  
+Laser Core Optimization  
 → Mining output +15%
 
 #### Capacity Upgrades
@@ -216,45 +244,45 @@ Quantum Smelting
 
 Blueprint Research (Phase 3) represents scientific progress.
 
-Research converts **datacores** (dropped from NPC loot) + time + Science skill levels into
-Tier 2 blueprint originals (BPOs). T2 ships and modules are 40-60% stronger per stat.
+Research converts **research cores** (dropped from NPC loot) + time in the Blueprint lab into
+Tier 2 blueprint originals (BPOs). Advanced ships and modules are 40-60% stronger per stat.
 
 Research paths align with production:
 
-### Industrial Research (Science skill)
+### Industrial Research (Blueprint lab licence)
 
-Focus on manufacturing upgrades and T2 blueprints.
+Focus on manufacturing upgrades and Advanced blueprints.
 
 Examples:
-- Hull Plate T2 blueprint research
-- Mining Frigate T2 BPO
+- Hull Plate Advanced blueprint research
+- Mining Frigate Advanced BPO
 
-### Electronics Research (Electronics skill)
+### Electronics Research (Electronics licence)
 
 Focus on advanced modules.
 
 Examples:
-- Sensor Cluster T2
-- Shield Emitter T2
+- Sensor Cluster Advanced
+- Shield Emitter Advanced
 
 ### Exploration Research (planned Phase 4)
 
 Unlocks anomaly scanning and wormhole traversal.
 
 Examples:
-- Astrometrics training
-- Archaeology + Hacking skills
+- The Scanning licence
+- The Archives and Ruins licences
 
 ---
 
 # Exploration & Anomaly Design (Phase 4)
 
-Anomalies are hidden phenomena in non-highsec systems revealed by scanning fleets.
+Anomalies are hidden phenomena in non-Lit space systems revealed by scanning fleets.
 
 | Type | Reward |
 |---|---|
 | `ore-pocket` | Bonus mining yield stream for 2–6 hours |
-| `data-site` | Datacores, skillbooks, schematics |
+| `data-site` | Research cores, skillbooks, schematics |
 | `relic-site` | Exotic minerals, salvage components |
 | `combat-site` | Hidden pirate base (enhanced loot) |
 | `wormhole` | Temporary jump edge on galaxy map (12–48h) |

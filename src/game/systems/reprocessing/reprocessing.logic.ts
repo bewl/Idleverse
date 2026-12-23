@@ -2,9 +2,10 @@ import type { GameState, ReprocessingJob } from '@/types/game.types';
 import {
   ORE_YIELD_TABLE,
   BATCH_SIZE_BASE,
-  BATCH_TIME_SECONDS,
   MAX_AUTO_BATCHES_PER_ORE,
 } from './reprocessing.config';
+
+import { batchExtras, batchSeconds, mineralShare } from '@/game/tree/industrialistRules';
 
 // ─── Result type ────────────────────────────────────────────────────────────
 
@@ -14,6 +15,10 @@ export interface ReprocessingTickResult {
   /** Ore consumed during this tick (manual batches already deducted when queued;
    *  auto-batches are deducted here at run-time). */
   oreConsumed: Record<string, number>;
+  /** <summary>Units of each ore in the batches that finished.</summary> */
+  refined: Record<string, number>;
+  /** <summary>What skills leave besides the minerals, in fractions of units.</summary> */
+  extras: Record<string, number>;
   /** Updated queue after processing. */
   newQueue: ReprocessingJob[];
 }
@@ -37,7 +42,7 @@ export function getReprocessingYield(
   const scaleFactor = (amount / BATCH_SIZE_BASE) * efficiency;
   const result: Record<string, number> = {};
   for (const [mineralId, baseYield] of Object.entries(table)) {
-    const qty = Math.floor(baseYield * scaleFactor);
+    const qty = Math.floor(baseYield * scaleFactor * mineralShare(state, mineralId));
     if (qty > 0) result[mineralId] = qty;
   }
   return result;
@@ -57,6 +62,7 @@ export function getBatchYieldPreview(state: GameState, oreId: string): string {
 export function tickReprocessing(state: GameState, deltaSeconds: number): ReprocessingTickResult {
   const mineralDeltas: Record<string, number> = {};
   const oreConsumed:   Record<string, number> = {};
+  const refined: Record<string, number> = {};
 
   // Start with a mutable copy of the queue
   let queue: ReprocessingJob[] = [...state.systems.reprocessing.queue];
@@ -91,10 +97,12 @@ export function tickReprocessing(state: GameState, deltaSeconds: number): Reproc
   }
 
   // ── Process queue head ────────────────────────────────────────────────
+  const batchTime = batchSeconds(state);
+  let finished = 0;
   let remaining = deltaSeconds;
   while (remaining > 0 && queue.length > 0) {
     const head = queue[0];
-    const needed = BATCH_TIME_SECONDS - head.progress;
+    const needed = Math.max(0, batchTime - head.progress);
 
     if (remaining >= needed) {
       // Batch completes this tick
@@ -102,6 +110,8 @@ export function tickReprocessing(state: GameState, deltaSeconds: number): Reproc
       for (const [k, v] of Object.entries(minerals)) {
         mineralDeltas[k] = (mineralDeltas[k] ?? 0) + v;
       }
+      refined[head.oreId] = (refined[head.oreId] ?? 0) + head.amount;
+      finished += head.amount / BATCH_SIZE_BASE;
       remaining -= needed;
       queue = queue.slice(1);
     } else {
@@ -111,5 +121,5 @@ export function tickReprocessing(state: GameState, deltaSeconds: number): Reproc
     }
   }
 
-  return { mineralDeltas, oreConsumed, newQueue: queue };
+  return { mineralDeltas, oreConsumed, refined, extras: batchExtras(state, finished), newQueue: queue };
 }

@@ -19,13 +19,13 @@ export const NPC_FACTION_CONFIGS_BY_SECURITY: Record<
     {
       factionId: 'syndicate',
       groupNames: [
-        'Serpentis Raider Squad',
-        'Serpentis Patrol Wing',
-        'Serpentis Assault Group',
-        'Crimson Viper Squadron',
+        'Blackglass Cutter Crew',
+        'Blackglass Raiders',
+        'Cartel Skiff Pack',
+        'Shardline Smugglers',
       ],
-      strengthRange: [50, 200],
-      bountyMultiplier: 800,
+      strengthRange: [25, 140],
+      bountyMultiplier: 200,
       lootTable: [
         { resourceId: 'ferrite',        chance: 0.70, minQty: 50,  maxQty: 200 },
         { resourceId: 'silite',         chance: 0.50, minQty: 30,  maxQty: 100 },
@@ -37,13 +37,13 @@ export const NPC_FACTION_CONFIGS_BY_SECURITY: Record<
     {
       factionId: 'veldris',
       groupNames: [
-        'Angel Marauder Wing',
-        'Angel Cartel Operatives',
         'Veldris Renegades',
-        'Marauder Ambush Fleet',
+        'Commission Deserters',
+        'Rogue Tariff Wing',
+        'Ashlane Marauders',
       ],
-      strengthRange: [60, 200],
-      bountyMultiplier: 900,
+      strengthRange: [30, 160],
+      bountyMultiplier: 230,
       lootTable: [
         { resourceId: 'ferrite',        chance: 0.60, minQty: 60,  maxQty: 220 },
         { resourceId: 'vexirite',       chance: 0.40, minQty: 20,  maxQty: 80  },
@@ -57,13 +57,13 @@ export const NPC_FACTION_CONFIGS_BY_SECURITY: Record<
     {
       factionId: 'syndicate',
       groupNames: [
-        'Guristas Strike Wing',
-        'Guristas Heavy Assault',
-        'Guristas Command Frigate',
-        'Guristas War Pack',
+        'Blackglass Strike Wing',
+        'Cartel Heavy Assault',
+        'Blackglass War Pack',
+        'Cartel Enforcer Group',
       ],
-      strengthRange: [100, 500],
-      bountyMultiplier: 1200,
+      strengthRange: [120, 450],
+      bountyMultiplier: 300,
       lootTable: [
         { resourceId: 'vexirite',       chance: 0.70, minQty: 80,  maxQty: 300 },
         { resourceId: 'isorium',        chance: 0.50, minQty: 40,  maxQty: 150 },
@@ -76,13 +76,13 @@ export const NPC_FACTION_CONFIGS_BY_SECURITY: Record<
     {
       factionId: 'veldris',
       groupNames: [
-        'Blood Raiders Command',
-        'Blood Raider Battlegroup',
-        'Crimson Death Wing',
         'Veldris Apex Raiders',
+        'Commission Renegade Battlegroup',
+        'Crimson Ledger Wing',
+        'Veldris Iron Column',
       ],
-      strengthRange: [120, 500],
-      bountyMultiplier: 1400,
+      strengthRange: [140, 500],
+      bountyMultiplier: 350,
       lootTable: [
         { resourceId: 'vexirite',       chance: 0.65, minQty: 100, maxQty: 350 },
         { resourceId: 'noxium',         chance: 0.50, minQty: 30,  maxQty: 120 },
@@ -104,8 +104,35 @@ export const NPC_GROUP_COUNT_BY_SECURITY: Record<'lowsec' | 'nullsec', [number, 
 /** Minimum seconds between resolved combat engagements for a fleet. */
 export const COMBAT_TICK_INTERVAL_SECONDS = 30;
 
+/** <summary>How long a patrol regroups after a fight before it fights again or moves on, in game seconds.</summary> */
+export const PATROL_REGROUP_SECONDS = 600;
+
 /** Maximum entries retained in the fleet combat log. */
 export const COMBAT_LOG_MAX_ENTRIES = 50;
 
 /** Hours before a killed NPC group respawns [min, max]. */
-export const NPC_RESPAWN_HOURS: [number, number] = [4, 12];
+export const NPC_RESPAWN_HOURS: [number, number] = [0.75, 2];
+
+/** <summary>How much stronger than a hostile group a patrolling fleet must be before it engages; weaker fleets wait instead of fighting fights they would likely lose.</summary> */
+export const PATROL_ENGAGE_RATIO = 1.15;
+
+/** <summary>The chance, per live hostile group, that pirates in a low or null security system ambush a loaded trade fleet passing through.</summary> */
+export const AMBUSH_CHANCE_PER_GROUP = 0.2;
+
+/** <summary>The highest chance of an ambush in one system, however many groups live there.</summary> */
+export const AMBUSH_CHANCE_CAP = 0.6;
+
+/** <summary>The share of a trade fleet's remaining cargo pirates take when they win an ambush.</summary> */
+export const AMBUSH_CARGO_LOSS = 0.25;
+
+/** <summary>The name of the combat wing a fleet becomes when it joins another fleet to guard it.</summary> */
+export const SECURITY_WING_NAME = 'Security Wing';
+
+/** <summary>How often, in game seconds, pirates in a system may raid a fleet mining there. Each interval rolls the system's ambush chance once.</summary> */
+export const MINING_RAID_INTERVAL_SECONDS = 3600;
+
+/** <summary>The power that skews hostile strength toward the low end of its range, so most systems hold a group a small fleet can take on.</summary> */
+export const NPC_STRENGTH_SKEW = 2;
+
+/** <summary>What the third Pirate war step multiplies pirate strength by, taking the strongest from 500 to 900.</summary> */
+export const WAR_STRENGTH_SCALE = 1.8;

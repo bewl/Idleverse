@@ -1,12 +1,20 @@
 import { MANUFACTURING_RECIPES } from '@/game/systems/manufacturing/manufacturing.config';
 import { RESOURCE_REGISTRY } from '@/game/resources/resourceRegistry';
-import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
 import { getSystemById } from '@/game/galaxy/galaxy.gen';
+import { FACTION_DEFINITIONS } from '@/game/systems/factions/faction.config';
+import { formatCredits } from '@/game/resources/resourceRegistry';
+import { chartedName } from '@/game/galaxy/charted';
+import { NPC_LANE_CLOSE_HOURS, NPC_LANE_GROW_HOURS, type NpcLaneNews } from '@/game/systems/market/npcTrade';
+import { NPC_SPECIALITY_LABEL, npcCorpById, npcCorpLabel } from '@/game/systems/corporations/npcCorps';
+import type { NpcCorpNews } from '@/game/systems/corporations/npcCorpLife';
+import { SITE_WORDS, findText, reportBody, reportTitle, siteNeeds } from '@/game/selectors/surveyText';
+import { routeLossCause } from '@/game/selectors/routeHealth';
 
 import type { TickResult } from '@/game/core/tickRunner';
 import type { RecruitmentOfferDirective } from '@/game/progression/recruitmentAdvisor';
 import type { CombatLogEntry } from '@/types/combat.types';
-import type { DiscoveryEntry, GameState, NotificationEntry, NotificationFocusTarget } from '@/types/game.types';
+import type { PathNews } from '@/types/paths.types';
+import type { DiscoveryEntry, GameState, NotificationEntry, NotificationFocusTarget, SurveyReport } from '@/types/game.types';
 
 const MAX_NOTIFICATION_ENTRIES = 250;
 
@@ -49,6 +57,19 @@ function getNewCombatEntries(previousState: GameState, nextState: GameState): Co
   return (nextState.systems.fleet.combatLog ?? []).filter(entry => !previousIds.has(entry.id));
 }
 
+function lostCargoText(lost: Record<string, number>): string {
+  const entries = Object.entries(lost).filter(([, amount]) => amount > 0);
+  const nameOf = (resourceId: string) => RESOURCE_REGISTRY[resourceId]?.name ?? resourceId;
+  if (entries.length === 1) return `${Math.round(entries[0][1]).toLocaleString()} ${nameOf(entries[0][0])}`;
+  const total = entries.reduce((sum, [, amount]) => sum + amount, 0);
+  return `${Math.round(total).toLocaleString()} units of ${entries.map(([resourceId]) => nameOf(resourceId)).join(', ')}`;
+}
+
+function newSurveyReports(previousState: GameState, nextState: GameState): SurveyReport[] {
+  const known = new Set((previousState.systems.fleet.surveyReports ?? []).map(report => report.id));
+  return (nextState.systems.fleet.surveyReports ?? []).filter(report => !known.has(report.id));
+}
+
 function getNewDiscoveries(previousState: GameState, nextState: GameState): DiscoveryEntry[] {
   const previousIds = new Set((previousState.systems.fleet.discoveries ?? []).map(entry => entry.id));
   return (nextState.systems.fleet.discoveries ?? []).filter(entry => !previousIds.has(entry.id));
@@ -67,6 +88,81 @@ export function shouldToastNotification(entry: NotificationEntry) {
   return false;
 }
 
+const NPC_NEWS: Record<NpcLaneNews['kind'], { title: (good: string, who: string) => string; body: (lane: string) => string }> = {
+  opened: { title: (good, who) => `${who} opened a ${good} route`, body: lane => `${lane}. It grows to full size over ${NPC_LANE_GROW_HOURS} hours.` },
+  full: { title: (good, who) => `${who}: ${good} route at full size`, body: lane => `${lane}.` },
+  closed: { title: (good, who) => `${who}: ${good} route is closing`, body: lane => `${lane}. Its last convoys leave within ${NPC_LANE_CLOSE_HOURS} hours.` },
+  'pushed-out': { title: (good, who) => `You pushed ${who} out of ${good}`, body: lane => `${lane}. They stay away while you keep trading there.` },
+  returning: { title: (good, who) => `${who}: returning to ${good}`, body: lane => `${lane}. The route is growing back.` },
+};
+
+/** <summary>Activity entries for news about NPC trade routes the player also trades on. When one route has several items, only the latest is kept.</summary> */
+export function npcNewsEntries(state: GameState, news: readonly NpcLaneNews[]): NotificationEntry[] {
+  const latest = new Map(news.map(item => [item.laneId, item]));
+  return [...latest.values()].map((item, index) => {
+    const good = RESOURCE_REGISTRY[item.good]?.name ?? item.good;
+    const name = (id: string) => chartedName(state.galaxy, getSystemById(state.galaxy.seed, id));
+    const text = NPC_NEWS[item.kind];
+    return createEntry(index, {
+      category: 'economy',
+      kind: 'update',
+      severity: item.kind === 'pushed-out' ? 'success' : 'info',
+      title: text.title(good, npcCorpLabel(state, item.corpId)),
+      body: text.body(`${name(item.fromId)} to ${name(item.toId)}`),
+      createdAt: item.at,
+      sourceSystem: 'npc-trade',
+      sourceKey: item.laneId,
+      actionLabel: 'Show on map',
+      focusTarget: buildFocusTarget('starmap', 'system', item.fromId),
+    });
+  });
+}
+
+/** <summary>Activity entries for news about NPC corporations. Growth and shrinking of one corporation are told once, from the first size to the last.</summary> */
+export function npcCorpNewsEntries(state: GameState, news: readonly NpcCorpNews[]): NotificationEntry[] {
+  const told = new Map<string, NpcCorpNews>();
+  for (const item of news) {
+    const key = `${item.corpId}|${item.kind === 'identified' ? 'identified' : 'size'}`;
+    const was = told.get(key)?.was ?? item.was;
+    told.set(key, { ...item, was, kind: item.kind === 'identified' ? 'identified' : item.routes >= was ? 'grew' : 'shrank' });
+  }
+  return [...told.values()].filter(item => item.kind === 'identified' || item.routes !== item.was).map((item, index) => {
+    const corp = npcCorpById(state.galaxy.seed, item.corpId);
+    const name = corp?.name ?? item.corpId;
+    const change = item.was > 0 ? ` (${item.routes > item.was ? '+' : '−'}${Math.round((Math.abs(item.routes - item.was) / item.was) * 100)}%)` : '';
+    return createEntry(index, {
+      category: 'economy',
+      kind: 'update',
+      severity: item.kind === 'identified' ? 'success' : 'info',
+      title: item.kind === 'identified' ? `Identified: ${name}` : `${name} ${item.kind === 'grew' ? 'is growing' : 'is shrinking'}`,
+      body: item.kind === 'identified'
+        ? `${corp?.factionId ? FACTION_DEFINITIONS[corp.factionId].name : 'Independent'}. Trades mostly in ${corp ? NPC_SPECIALITY_LABEL[corp.speciality].toLowerCase() : 'goods'}.`
+        : `${item.was} → ${item.routes} routes${change}.`,
+      createdAt: item.at,
+      sourceSystem: 'npc-corp',
+      sourceKey: item.corpId,
+      actionLabel: 'Open corporation',
+      focusTarget: buildFocusTarget('corporations', 'panel', item.corpId),
+    });
+  });
+}
+
+/** <summary>Activity entries for what ranks, loans, contracts and charters did.</summary> */
+export function pathNewsEntries(news: readonly PathNews[]): NotificationEntry[] {
+  return news.map((item, index) => createEntry(index, {
+    category: item.toast ? 'progression' : 'economy',
+    kind: item.tone === 'bad' ? 'alert' : 'update',
+    severity: item.tone === 'good' ? 'success' : item.tone === 'bad' ? 'warning' : 'info',
+    title: item.title,
+    body: item.body,
+    createdAt: item.at,
+    sourceSystem: 'paths',
+    sourceKey: item.title,
+    actionLabel: item.tree ? 'Open the skill tree' : item.systemId ? 'Show on map' : 'Open Paths',
+    focusTarget: item.tree ? buildFocusTarget('tree', 'panel', item.tree) : item.systemId ? buildFocusTarget('starmap', 'system', item.systemId) : buildFocusTarget('paths', 'panel', 'path-ranks'),
+  }));
+}
+
 export function buildTickNotifications(
   previousState: GameState,
   nextState: GameState,
@@ -75,22 +171,6 @@ export function buildTickNotifications(
 ) {
   const entries: NotificationEntry[] = [];
   let index = 0;
-
-  for (const advanced of tickResult.skillsAdvanced) {
-    const skillName = SKILL_DEFINITIONS[advanced.skillId]?.name ?? advanced.skillId;
-    entries.push(createEntry(index++, {
-      category: 'progression',
-      kind: 'update',
-      severity: 'success',
-      title: `${skillName} advanced`,
-      body: `${skillName} reached level ${advanced.toLevel}.`,
-      createdAt: nextState.lastUpdatedAt,
-      sourceSystem: 'skills',
-      sourceKey: advanced.skillId,
-      actionLabel: 'Open skill queue',
-      focusTarget: buildFocusTarget('skills', 'skill', advanced.skillId),
-    }));
-  }
 
   const newlyUnlocked = Object.keys(nextState.unlocks).filter(unlockId => nextState.unlocks[unlockId] && !previousState.unlocks[unlockId]);
   if (newlyUnlocked.length > 0) {
@@ -171,7 +251,7 @@ export function buildTickNotifications(
       kind: 'update',
       severity: 'info',
       title: 'Refinery batch complete',
-      body: `${batch.amount.toLocaleString()} units of ${oreName} were reprocessed into minerals.`,
+      body: `${batch.amount.toLocaleString()} units of ${oreName} were refined into minerals.`,
       createdAt: nextState.lastUpdatedAt,
       sourceSystem: 'reprocessing',
       sourceKey: batch.oreId,
@@ -179,6 +259,43 @@ export function buildTickNotifications(
       focusTarget: buildFocusTarget('reprocessing', 'panel', 'reprocessing-panel'),
     }));
   }
+
+  for (const credit of tickResult.relievedEvents ?? []) {
+    const place = getSystemById(nextState.galaxy.seed, credit.centerSystemId).name;
+    const goodName = RESOURCE_REGISTRY[credit.goods[0]]?.name ?? credit.goods[0];
+    const what = credit.kind === 'boom' ? 'construction boom' : `${goodName} ${credit.kind}`;
+    const how = credit.kind === 'glut' ? 'Your purchases cleared the flooded markets' : 'Your deliveries refilled the markets';
+    const standing = credit.factionId ? ` and +${credit.standing} standing with ${FACTION_DEFINITIONS[credit.factionId]?.name ?? credit.factionId}` : '';
+    entries.push(createEntry(index++, {
+      category: 'economy',
+      kind: 'message',
+      severity: 'success',
+      title: `You ended the ${what}`,
+      body: `${how} around ${place}. Reward: ${formatCredits(credit.isk)}${standing}.`,
+      createdAt: nextState.lastUpdatedAt,
+      sourceSystem: 'market',
+      sourceKey: credit.eventId,
+      actionLabel: 'Show on map',
+      focusTarget: buildFocusTarget('starmap', 'system', credit.centerSystemId),
+    }));
+  }
+
+  for (const post of tickResult.raidedPosts ?? []) {
+    entries.push(createEntry(index++, {
+      category: 'economy',
+      kind: 'alert',
+      severity: 'warning',
+      title: `Raiders damaged ${post.name}`,
+      body: 'It has stopped working until you repair it. The post itself is safe.',
+      createdAt: nextState.lastUpdatedAt,
+      sourceSystem: 'posts',
+      sourceKey: post.id,
+      actionLabel: 'Show on map',
+      focusTarget: buildFocusTarget('starmap', 'system', post.systemId),
+    }));
+  }
+
+  entries.push(...npcCorpNewsEntries(nextState, tickResult.npcCorpNews ?? []), ...npcNewsEntries(nextState, tickResult.npcNews ?? []), ...pathNewsEntries(tickResult.pathNews ?? []));
 
   for (const directive of directives) {
     entries.push(createEntry(index++, {
@@ -232,7 +349,7 @@ export function buildTickNotifications(
           kind: 'message',
           severity: 'success',
           title: `${wing.name} completed delivery`,
-          body: `${wing.name} returned from its HQ run and emptied its cargo into corp inventory.`,
+          body: `${wing.name} returned from its HQ run and emptied its cargo into corporation inventory.`,
           createdAt: nextState.lastUpdatedAt,
           sourceSystem: 'fleet-logistics',
           sourceKey: wing.id,
@@ -248,10 +365,12 @@ export function buildTickNotifications(
       category: 'combat',
       kind: combatEntry.victory ? 'update' : 'alert',
       severity: combatEntry.victory ? 'success' : 'warning',
-      title: combatEntry.victory ? 'Combat victory' : 'Combat losses sustained',
-      body: combatEntry.victory
-        ? `${combatEntry.fleetName} defeated ${combatEntry.npcName} in ${combatEntry.systemName}.`
-        : `${combatEntry.fleetName} was forced off by ${combatEntry.npcName} in ${combatEntry.systemName}.`,
+      title: combatEntry.cargoLost ? 'Pirates took cargo' : combatEntry.victory ? 'Combat victory' : 'Combat losses sustained',
+      body: combatEntry.cargoLost
+        ? `${combatEntry.npcName.replace(/ \((Ambush|Raid)\)$/, '')} ${combatEntry.npcName.endsWith('(Raid)') ? 'raided' : 'ambushed'} ${combatEntry.fleetName} in ${combatEntry.systemName} and took ${lostCargoText(combatEntry.cargoLost)}.`
+        : combatEntry.victory
+          ? `${combatEntry.fleetName} defeated ${combatEntry.npcName} in ${combatEntry.systemName}${combatEntry.bountyEarned > 0 ? ` and earned ${formatCredits(combatEntry.bountyEarned)}` : ''}.`
+          : `${combatEntry.fleetName} was forced off by ${combatEntry.npcName} in ${combatEntry.systemName}.`,
       createdAt: combatEntry.timestamp,
       sourceSystem: 'combat',
       sourceKey: combatEntry.id,
@@ -260,18 +379,40 @@ export function buildTickNotifications(
     }));
   }
 
-  for (const discovery of getNewDiscoveries(previousState, nextState)) {
+  const reports = newSurveyReports(previousState, nextState);
+  for (const report of reports) {
     entries.push(createEntry(index++, {
       category: 'exploration',
-      kind: 'alert',
-      severity: 'success',
-      title: `${discovery.anomalyName} revealed`,
-      body: `${discovery.systemName} now has a revealed ${discovery.anomalyType.replace(/-/g, ' ')}.`,
-      createdAt: discovery.timestamp,
+      kind: 'update',
+      severity: report.worked.length + report.left.length > 0 ? 'success' : 'info',
+      title: reportTitle(report),
+      body: reportBody(nextState, report),
+      createdAt: report.timestamp,
       sourceSystem: 'exploration',
-      sourceKey: discovery.id,
+      sourceKey: report.id,
       actionLabel: 'Open system',
-      focusTarget: buildFocusTarget('system', 'system', discovery.systemId),
+      focusTarget: buildFocusTarget('system', 'system', report.systemId),
+    }));
+  }
+
+  const reported = new Set(reports.map(report => report.systemId));
+  const finds = getNewDiscoveries(previousState, nextState).filter(find => !reported.has(find.systemId));
+  const workedSites = new Set(finds.filter(find => find.loot).map(find => find.id.replace(/^work-/, '')));
+  for (const find of finds) {
+    if (find.loot ? find.anomalyType === 'combat-site' : workedSites.has(find.id.replace(/^disc-/, ''))) continue;
+    const what = SITE_WORDS[find.anomalyType][0];
+    const gained = find.loot ? findText(nextState, find.loot, find.credits ?? 0) : '';
+    entries.push(createEntry(index++, {
+      category: 'exploration',
+      kind: find.loot ? 'update' : 'alert',
+      severity: 'success',
+      title: `${find.systemName}: ${what} ${find.loot ? 'worked' : 'found'}`,
+      body: find.loot ? `${find.fleetName ?? 'A fleet'}: ${gained || 'nothing of value'}.` : `${find.anomalyName}, ${siteNeeds(nextState, find.anomalyType)}.`,
+      createdAt: find.timestamp,
+      sourceSystem: 'exploration',
+      sourceKey: find.id,
+      actionLabel: 'Open system',
+      focusTarget: buildFocusTarget('system', 'system', find.systemId),
     }));
   }
 
@@ -283,7 +424,7 @@ export function buildTickNotifications(
       kind: 'alert',
       severity: 'success',
       title: 'First sale completed',
-      body: 'The corp has completed its first market sale. The credit loop is now live.',
+      body: 'Your corporation has made its first sale. The marks are in your bank.',
       createdAt: nextState.lastUpdatedAt,
       sourceSystem: 'market',
       sourceKey: 'first-sale',
@@ -296,12 +437,29 @@ export function buildTickNotifications(
       kind: 'message',
       severity: 'info',
       title: 'Market sales posted',
-      body: `${Math.round(nextLifetimeSales - previousLifetimeSales).toLocaleString()} credits were realized from recent market activity.`,
+      body: `Recent sales brought in ${Math.round(nextLifetimeSales - previousLifetimeSales).toLocaleString()} mk.`,
       createdAt: nextState.lastUpdatedAt,
       sourceSystem: 'market',
       sourceKey: 'market-sales',
       actionLabel: 'Open market',
       focusTarget: buildFocusTarget('market', 'panel', 'market-listings', 'listings'),
+    }));
+  }
+
+  const stillFlying = new Set((nextState.systems.market.shipments ?? []).map(shipment => shipment.id));
+  for (const shipment of previousState.systems.market.shipments ?? []) {
+    if (stillFlying.has(shipment.id)) continue;
+    entries.push(createEntry(index++, {
+      category: 'economy',
+      kind: 'update',
+      severity: 'success',
+      title: `Courier arrived at ${getSystemById(nextState.galaxy.seed, shipment.toSystemId).name}`,
+      body: Object.entries(shipment.goods).map(([id, lot]) => `${Math.floor(lot.units).toLocaleString()} ${RESOURCE_REGISTRY[id]?.name ?? id}`).join(', '),
+      createdAt: nextState.lastUpdatedAt,
+      sourceSystem: 'market',
+      sourceKey: shipment.id,
+      actionLabel: 'Show on map',
+      focusTarget: buildFocusTarget('starmap', 'system', shipment.toSystemId),
     }));
   }
 
@@ -315,8 +473,39 @@ export function buildTickNotifications(
         severity: route.lastRunProfit > 0 ? 'success' : 'warning',
         title: `${route.name} completed a run`,
         body: route.lastRunProfit > 0
-          ? `${route.name} booked ${Math.round(route.lastRunProfit).toLocaleString()} credits profit on its latest cycle.`
-          : `${route.name} completed a cycle with a weak margin. Review pricing and route posture.`,
+          ? `${route.name} made ${Math.round(route.lastRunProfit).toLocaleString()} mk on its latest run.`
+          : `${route.name} finished a run without a profit.`,
+        createdAt: nextState.lastUpdatedAt,
+        sourceSystem: 'trade-routes',
+        sourceKey: route.id,
+        actionLabel: 'Open routes',
+        focusTarget: buildFocusTarget('market', 'panel', 'market-routes', 'routes'),
+      }));
+    }
+    const pausedNow = route.pausedForLoss && !previousRoute.pausedForLoss;
+    const resumedNow = previousRoute.pausedForLoss && route.enabled && !route.pausedForLoss;
+    const losingUnwatched = route.enabled && route.autoPause === false && route.health === 'losing' && previousRoute.health !== 'losing';
+    if (pausedNow || losingUnwatched) {
+      entries.push(createEntry(index++, {
+        category: 'economy',
+        kind: 'alert',
+        severity: 'warning',
+        title: pausedNow ? `${route.name} paused: its next run would lose money` : `${route.name} is losing money`,
+        body: `${routeLossCause(nextState, route)} ${pausedNow ? 'It restarts by itself once the margin has been healthy for half an hour.' : 'Auto-pause is off for this route, so it keeps running.'}`,
+        createdAt: nextState.lastUpdatedAt,
+        sourceSystem: 'trade-routes',
+        sourceKey: route.id,
+        actionLabel: 'Open routes',
+        focusTarget: buildFocusTarget('market', 'panel', 'market-routes', 'routes'),
+      }));
+    }
+    if (resumedNow) {
+      entries.push(createEntry(index++, {
+        category: 'economy',
+        kind: 'update',
+        severity: 'success',
+        title: `${route.name} is running again`,
+        body: `Its margin has been healthy for half an hour, so it picked up where it left off.`,
         createdAt: nextState.lastUpdatedAt,
         sourceSystem: 'trade-routes',
         sourceKey: route.id,

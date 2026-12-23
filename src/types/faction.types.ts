@@ -51,7 +51,7 @@ export interface StationDefinition {
   systemId: string;
   factionId: FactionId;
   services: StationServiceType[];
-  /** Credit cost to register this station for corp use. */
+  /** Credit cost to register this station for corporation use. */
   registrationCost: number;
   /** Minimum standing required to register the station. */
   registrationRepRequired: number;
@@ -72,6 +72,18 @@ export interface OutpostState {
   builtAt: number;       // ms timestamp
   level: number;         // 1–5
   storageBonus: number;  // additive fraction (0.5 = +50% local storage)
+  /** <summary>The post's tier: 1 Relay, 2 Depot, 3 Outpost. Missing on outposts anchored before tiers existed, which count as Outposts.</summary> */
+  tier?: 1 | 2 | 3;
+  /** <summary>When raiders damaged the post, or null while it works. A damaged post gives none of its effects until repaired.</summary> */
+  damagedAt?: number | null;
+  /** <summary>Goods trade routes have unloaded into the post's storage, each with what it cost the corporation to buy.</summary> */
+  storage?: Record<string, PostStash>;
+}
+
+/** <summary>A good held in a post's storage: how many units and what they cost the corporation altogether.</summary> */
+export interface PostStash {
+  units: number;
+  cost: number;
 }
 
 // ─── Fleet orders ──────────────────────────────────────────────────────────
@@ -81,8 +93,8 @@ export interface OutpostState {
  *
  * - 'safest'      — prefer highest security (longercourse acceptable)
  * - 'shortest'    — pure hop count, ignore security rating
- * - 'avoid-null'  — skip nullsec systems entirely
- * - 'avoid-low'   — skip lowsec and nullsec (highsec only)
+ * - 'avoid-null'  — skip Dark space systems entirely
+ * - 'avoid-low'   — skip Dim space and Dark space (Lit space only)
  */
 export type RouteSecurityFilter = 'safest' | 'shortest' | 'avoid-null' | 'avoid-low';
 
@@ -123,10 +135,10 @@ export interface FactionsState {
   dockedStationId: string | null;
   /** Player-built outposts, keyed by systemId. */
   outposts: Record<string, OutpostState>;
-  /** Active Corp HQ asset ID (registered station or player outpost). */
+  /** Active HQ asset ID (registered station or player outpost). */
   homeStationId: string | null;
-  /** System ID of the active Corp HQ asset (null = no HQ set). Stored alongside homeStationId for fast lookup. */
+  /** System ID of the active HQ asset (null = no HQ set). Stored alongside homeStationId for fast lookup. */
   homeStationSystemId: string | null;
-  /** Station IDs the corp has registered with (includes homeStationId if set). */
+  /** Station IDs the corporation has registered with (includes homeStationId if set). */
   registeredStations: string[];
 }

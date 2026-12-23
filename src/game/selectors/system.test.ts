@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from '@/stores/initialState';
 import { getSystemById } from '@/game/galaxy/galaxy.gen';
 import { beltDeposits, readyMiningWings, visibleAnomalies, wingRateAt } from '@/game/selectors/system';
-import { layoutSystem } from '@/ui/scene/system/systemLayout';
 import type { GameState } from '@/types/game.types';
+import { beltKey } from '@/game/systems/mining/beltKeys';
 
 function fresh(): GameState {
   return structuredClone(createInitialState());
@@ -21,7 +21,7 @@ describe('system belts', () => {
     const state = fresh();
     const { system, body } = homeBelt(state);
     const beltId = body.beltIds[0];
-    state.systems.mining.beltRespawnAt[beltId] = state.lastUpdatedAt + 60_000;
+    state.systems.mining.beltRespawnAt[beltKey(system.id, beltId)] = state.lastUpdatedAt + 60_000;
     const deposits = beltDeposits(state, system.id, body);
     expect(deposits.length).toBe(body.beltIds.length);
     expect(deposits.find(deposit => deposit.beltId === beltId)?.status).toBe('depleted');
@@ -46,18 +46,16 @@ describe('system belts', () => {
   });
 });
 
-describe('system layout', () => {
-  it('places the same system the same way every time and keeps bodies inside the scene', () => {
+describe('ore left in a belt', () => {
+  it('starts full, follows what was mined, and is empty while mined out', () => {
     const state = fresh();
-    const { system } = homeBelt(state);
-    const first = layoutSystem(system, 1200, 800);
-    const second = layoutSystem(system, 1200, 800);
-    expect(second.bodies.map(entry => [entry.x, entry.y])).toEqual(first.bodies.map(entry => [entry.x, entry.y]));
-    for (const entry of first.bodies) {
-      expect(entry.x).toBeGreaterThan(0);
-      expect(entry.x).toBeLessThan(1200);
-      expect(entry.y).toBeGreaterThan(0);
-      expect(entry.y).toBeLessThan(800);
-    }
+    const { system, body } = homeBelt(state);
+    const beltId = body.beltIds[0];
+    const left = () => beltDeposits(state, system.id, body).find(deposit => deposit.beltId === beltId)!;
+    expect(left().unitsLeft).toBe(left().unitsFull);
+    state.systems.mining.beltPool[beltKey(system.id, beltId)] = 1200;
+    expect(left().unitsLeft).toBe(1200);
+    state.systems.mining.beltRespawnAt[beltKey(system.id, beltId)] = state.lastUpdatedAt + 60_000;
+    expect(left().unitsLeft).toBe(0);
   });
 });

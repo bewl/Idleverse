@@ -5,16 +5,16 @@
 
 export const ORE_BELTS: Record<string, OreBeltDefinition> = {
 
-  // ── HighSec Belts (always accessible, no skill required) ─────────────────
+  // ── HighSec Belts (always accessible, no licence required) ─────────────────
 
   'belt-ferrock': {
     id: 'belt-ferrock',
     name: 'Ferrock Belt',
-    description: 'Dense cluster of Ferrock asteroids. Bread-and-butter ore for new capsuleers.',
+    description: 'Dense cluster of Ferrock asteroids. Bread-and-butter ore for new corporations.',
     securityTier: 'highsec',
     outputs: [{ resourceId: 'ferrock', baseRate: 2.0 }],
-    poolSize: 10_000,
-    respawnSeconds: 14_400, // 4 hours
+    poolSize: 30_000,
+    respawnSeconds: 7_200,
   },
 
   'belt-corite': {
@@ -23,19 +23,19 @@ export const ORE_BELTS: Record<string, OreBeltDefinition> = {
     description: 'Dark compressed Corite formations rich in Ferrite and Vexirite content.',
     securityTier: 'highsec',
     outputs: [{ resourceId: 'corite', baseRate: 1.6 }],
-    poolSize: 9_000,
-    respawnSeconds: 14_400,
+    poolSize: 27_000,
+    respawnSeconds: 7_200,
   },
 
   'belt-silisite': {
     id: 'belt-silisite',
     name: 'Silisite Cluster',
-    description: 'A crystalline Silisite formation yielding Silite and Isorium.',
+    description: 'A crystalline Silisite formation yielding Silite and Galvium.',
     securityTier: 'highsec',
     outputs: [{ resourceId: 'silisite', baseRate: 1.3 }],
-    requiredSkill: { skillId: 'astrogeology', minLevel: 1 },
-    poolSize: 8_500,
-    respawnSeconds: 14_400,
+    requiredLicence: { id: 'rich-ores', step: 1 },
+    poolSize: 25_500,
+    respawnSeconds: 7_200,
   },
 
   'belt-platonite': {
@@ -44,9 +44,9 @@ export const ORE_BELTS: Record<string, OreBeltDefinition> = {
     description: 'Mixed-composition Platonite asteroids with above-average multi-mineral yields.',
     securityTier: 'highsec',
     outputs: [{ resourceId: 'platonite', baseRate: 1.8 }],
-    requiredSkill: { skillId: 'astrogeology', minLevel: 1 },
-    poolSize: 9_500,
-    respawnSeconds: 14_400,
+    requiredLicence: { id: 'rich-ores', step: 1 },
+    poolSize: 28_500,
+    respawnSeconds: 7_200,
   },
 
   // ── LowSec Belts (require Mining 3+ via advanced-mining unlock) ───────────
@@ -54,10 +54,10 @@ export const ORE_BELTS: Record<string, OreBeltDefinition> = {
   'belt-darkstone': {
     id: 'belt-darkstone',
     name: 'Darkstone Seam',
-    description: 'A reactive Darkstone deposit in a contested lowsec system. High Isorium and trace Noxium.',
+    description: 'A reactive Darkstone deposit in a contested Dim system. High Galvium and trace Cindrium.',
     securityTier: 'lowsec',
     outputs: [{ resourceId: 'darkstone', baseRate: 1.1 }],
-    requiredSkill: { skillId: 'advanced-mining', minLevel: 1 },
+    requiredLicence: { id: 'lowsec-ores', step: 1 },
     poolSize: 40_000,
     respawnSeconds: 28_800, // 8 hours
   },
@@ -65,21 +65,21 @@ export const ORE_BELTS: Record<string, OreBeltDefinition> = {
   'belt-hematite': {
     id: 'belt-hematite',
     name: 'Hematite Field',
-    description: 'Blood-red Hematite asteroids in a disputed belt. Notable Vexirite and Noxium source.',
+    description: 'Blood-red Hematite asteroids in a disputed belt. Notable Vexirite and Cindrium source.',
     securityTier: 'lowsec',
     outputs: [{ resourceId: 'hematite', baseRate: 0.9 }],
-    requiredSkill: { skillId: 'advanced-mining', minLevel: 1 },
+    requiredLicence: { id: 'lowsec-ores', step: 1 },
     poolSize: 38_000,
     respawnSeconds: 28_800,
   },
 
   'belt-voidite': {
     id: 'belt-voidite',
-    name: 'Voidite Anomaly',
-    description: 'Semi-translucent Voidite formations deep in lowsec. Rare Zyridium crystal source.',
+    name: 'Voidite Drift',
+    description: 'Semi-translucent Voidite formations deep in Dim space. Rare Lucidite crystal source.',
     securityTier: 'lowsec',
     outputs: [{ resourceId: 'voidite', baseRate: 0.55 }],
-    requiredSkill: { skillId: 'mining-barge', minLevel: 1 },
+    requiredLicence: { id: 'lowsec-ores', step: 2 },
     poolSize: 50_000,
     respawnSeconds: 28_800,
   },
@@ -87,10 +87,10 @@ export const ORE_BELTS: Record<string, OreBeltDefinition> = {
   'belt-ionite': {
     id: 'belt-ionite',
     name: 'Ionite Storm Belt',
-    description: 'Electrostatic Ionite veins found in storm-torn lowsec systems. Primary Fluxite source.',
+    description: 'Electrostatic Ionite veins found in storm-torn Dim systems. Primary Fluxite source.',
     securityTier: 'lowsec',
     outputs: [{ resourceId: 'ionite', baseRate: 0.75 }],
-    requiredSkill: { skillId: 'advanced-mining', minLevel: 2 },
+    requiredLicence: { id: 'lowsec-ores', step: 2 },
     poolSize: 42_000,
     respawnSeconds: 28_800,
   },
@@ -99,22 +99,22 @@ export const ORE_BELTS: Record<string, OreBeltDefinition> = {
 
   'belt-arkonite': {
     id: 'belt-arkonite',
-    name: 'Arkonite Vein',
-    description: 'Rare Arkonite deposits found only in null-security systems. Yields Zyridium and Megacite.',
+    name: 'Brightspar Vein',
+    description: 'Rare Brightspar deposits found only in Dark space. Yields Lucidite and Osmirite.',
     securityTier: 'nullsec',
     outputs: [{ resourceId: 'arkonite', baseRate: 0.4 }],
-    requiredSkill: { skillId: 'mining-barge', minLevel: 1 },
+    requiredLicence: { id: 'nullsec-ores', step: 1 },
     poolSize: 160_000,
     respawnSeconds: 86_400, // 24 hours
   },
 
   'belt-crokitite': {
     id: 'belt-crokitite',
-    name: 'Crokitite Core',
-    description: 'Extraordinarily dense Crokitite. The only reliable source of the exotic Voidsteel mineral.',
+    name: 'Anvilstone Core',
+    description: 'Extraordinarily dense Anvilstone. The only reliable source of the exotic Voidsteel mineral.',
     securityTier: 'nullsec',
     outputs: [{ resourceId: 'crokitite', baseRate: 0.18 }],
-    requiredSkill: { skillId: 'astrogeology', minLevel: 5 },
+    requiredLicence: { id: 'nullsec-ores', step: 2 },
     poolSize: 200_000,
     respawnSeconds: 86_400,
   },
@@ -131,8 +131,8 @@ export const BELT_ORDER = [
 export const MINING_UPGRADES: Record<string, MiningUpgradeDefinition> = {
 
   'laser-focus-i': {
-    id: 'laser-focus-i', name: 'Mining Laser Focus I',
-    description: 'Calibrates laser frequencies for tighter ore extraction. +10% yield per level.',
+    id: 'laser-focus-i', name: 'Beam Focus 1',
+    description: 'Tunes the cutting beams for tighter ore extraction. +10% yield per level.',
     category: 'laser', systemId: 'mining',
     baseCost: { 'ferrite': 50 },
     maxLevel: 5,
@@ -140,33 +140,30 @@ export const MINING_UPGRADES: Record<string, MiningUpgradeDefinition> = {
   },
 
   'laser-focus-ii': {
-    id: 'laser-focus-ii', name: 'Mining Laser Focus II',
+    id: 'laser-focus-ii', name: 'Beam Focus 2',
     description: 'Advanced cavity focus optics for maximum energy transfer. +12% yield per level.',
     category: 'laser', systemId: 'mining',
     baseCost: { 'ferrite': 300, 'isorium': 50 },
     maxLevel: 5,
     effects: { 'mining-yield': 0.12 },
-    prerequisiteSkill: { skillId: 'mining', minLevel: 3 },
   },
 
   'drone-harvesters-i': {
     id: 'drone-harvesters-i', name: 'Mining Drone Harvesters',
-    description: 'Deploy autonomous ore-collection drones alongside laser operations. +8% yield per level.',
+    description: 'Deploy autonomous ore-collection drones alongside the cutting beams. +8% yield per level.',
     category: 'drone', systemId: 'mining',
     baseCost: { 'ferrite': 200, 'vexirite': 30 },
     maxLevel: 3,
     effects: { 'mining-yield': 0.08 },
-    prerequisiteSkill: { skillId: 'drone-interfacing', minLevel: 1 },
   },
 
   'deep-core-drill': {
     id: 'deep-core-drill', name: 'Deep-Core Drill Array',
-    description: 'Tunnels past surface deposits into the asteroid core. +15% yield for lowsec and nullsec ores.',
+    description: 'Tunnels past surface deposits into the asteroid core. +15% yield for ores from Dim and Dark space.',
     category: 'yield', systemId: 'mining',
     baseCost: { 'vexirite': 200, 'isorium': 100 },
     maxLevel: 3,
     effects: { 'deep-ore-yield': 0.15 },
-    prerequisiteSkill: { skillId: 'advanced-mining', minLevel: 2 },
   },
 
   // ── Ore Hold & Haul upgrades ──────────────────────────────────────────────
@@ -178,7 +175,6 @@ export const MINING_UPGRADES: Record<string, MiningUpgradeDefinition> = {
     baseCost: { 'ferrite': 150 },
     maxLevel: 5,
     effects: { 'ore-hold-capacity': 0.20 },
-    prerequisiteSkill: { skillId: 'mining', minLevel: 2 },
   },
 
   'express-hauler': {
@@ -188,7 +184,6 @@ export const MINING_UPGRADES: Record<string, MiningUpgradeDefinition> = {
     baseCost: { 'ferrite': 100, 'vexirite': 20 },
     maxLevel: 5,
     effects: { 'haul-speed': 0.10 },
-    prerequisiteSkill: { skillId: 'industrial', minLevel: 1 },
   },
 
   'ore-compression-array': {
@@ -198,7 +193,6 @@ export const MINING_UPGRADES: Record<string, MiningUpgradeDefinition> = {
     baseCost: { 'isorium': 100, 'vexirite': 50 },
     maxLevel: 3,
     effects: { 'belt-pool-size': 0.25 },
-    prerequisiteSkill: { skillId: 'astrogeology', minLevel: 2 },
   },
 };
 

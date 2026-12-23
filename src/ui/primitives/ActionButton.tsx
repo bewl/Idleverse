@@ -1,19 +1,25 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cx } from '@/ui/primitives/status';
 
-export type ActionButtonTone = 'primary' | 'secondary' | 'ghost' | 'danger';
-export type ActionButtonSize = 'sm' | 'md';
+/** <summary>How much a button stands out. Solid is for the one main action of a card or view; primary is for other suggested actions. Tint, quiet and quietDanger are the borderless forms of primary, secondary and danger.</summary> */
+export type ActionButtonTone = 'solid' | 'primary' | 'secondary' | 'ghost' | 'danger' | 'quiet' | 'tint' | 'quietDanger';
+export type ActionButtonSize = 'sm' | 'md' | 'lg';
 
 const TONE_CLASSES: Record<ActionButtonTone, string> = {
+  solid: 'border-cyan-300 bg-cyan-400 text-slate-950 hover:border-cyan-200 hover:bg-cyan-300 disabled:!border-surface-600 disabled:!bg-surface-800 disabled:!text-amber-200 disabled:!opacity-100',
   primary: 'border-cyan-400/60 bg-cyan-500/15 text-cyan-100 hover:border-cyan-300 hover:bg-cyan-500/25',
   secondary: 'border-surface-600 bg-surface-800 text-ink hover:border-slate-500 hover:bg-surface-700',
   ghost: 'border-transparent bg-transparent text-ink-muted hover:bg-surface-700/70 hover:text-ink-strong',
   danger: 'border-red-400/50 bg-red-500/10 text-red-200 hover:border-red-300 hover:bg-red-500/20',
+  tint: 'border-transparent bg-cyan-400/15 text-cyan-200 hover:bg-cyan-400/25',
+  quiet: 'border-transparent bg-slate-400/[0.12] text-ink hover:bg-slate-400/20',
+  quietDanger: 'border-transparent bg-transparent text-red-300 hover:bg-red-500/10 hover:text-red-200',
 };
 
 const SIZE_CLASSES: Record<ActionButtonSize, string> = {
   sm: 'min-h-[32px] px-2.5 text-ui-xs gap-1.5',
   md: 'min-h-[38px] px-3.5 text-ui-sm gap-2',
+  lg: 'min-h-[40px] px-4 text-ui-sm gap-2',
 };
 
 interface ActionButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

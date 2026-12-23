@@ -1,13 +1,21 @@
+import { getPilotDeepOreBonus } from './pilot.logic';
+import { FORGE_BELT_YIELD, hasStep } from '@/game/paths/charter.rules';
+import { isLeaderId } from '@/game/paths/leaders';
 import type { GameState, PilotInstance, FleetState } from '@/types/game.types';
-import { HULL_DEFINITIONS, MODULE_DEFINITIONS } from './fleet.config';
+import { HULL_DEFINITIONS } from './fleet.config';
 import { tickPilotSkillTraining, tickMorale, getPilotMoraleMultiplier, getPilotMiningBonus } from './pilot.logic';
+import { corpMiningClassBonus, fittedModuleEffect, moduleEffectScale } from './shipSkills';
 import { tickCommanderSkillTraining, getCombinedCommanderBonus } from './commander.logic';
-import { IDLE_REPAIR_RATE_PER_SEC } from '@/game/balance/constants';
+import { treeValue } from '@/game/tree/effects';
+import { fleetOreBonus } from '@/game/tree/industrialistRules';
+import { SCAR_DAMAGE } from '@/game/tree/mercenaryRules';
+import { idleRepairRate } from '@/game/tree/siteRules';
 import { ORE_BELTS } from '@/game/systems/mining/mining.config';
 import { getSystemById } from '@/game/galaxy/galaxy.gen';
 import { getBeltRichnessForSystem, getBeltsForSystem } from '@/game/systems/mining/mining.logic';
 import { getCorpHqBonusFromState, getHomeStationDefinition } from '@/game/systems/factions/faction.logic';
 import { getOperationalFleetShipIds, getWingByShipId } from './wings.logic';
+import { beltKey } from '@/game/systems/mining/beltKeys';
 
 // ─── Tick result ───────────────────────────────────────────────────────────
 
@@ -24,23 +32,15 @@ export interface FleetTickResult {
    * Applied in tickRunner step 8 with depletion/respawn handling.
    */
   beltPoolDeltas: Record<string, number>;
+  /** <summary>Ore units each ship mined this tick.</summary> */
+  shipOre: Record<string, number>;
   /** Updated fleet state (pilot skills, morale, statuses). */
   newFleetState: FleetState;
 }
 
 // ─── Internal helpers ──────────────────────────────────────────────────────
 
-/** Sum up module bonuses for a given effect key across all fitted slots of a ship. */
-function getModuleBonus(ship: import('@/types/game.types').ShipInstance, effectKey: string): number {
-  let total = 0;
-  for (const slotType of ['high', 'mid', 'low'] as const) {
-    for (const moduleId of ship.fittedModules[slotType]) {
-      const mod = MODULE_DEFINITIONS[moduleId];
-      if (mod?.effects[effectKey]) total += mod.effects[effectKey];
-    }
-  }
-  return total;
-}
+
 
 // ─── Main tick ─────────────────────────────────────────────────────────────
 
@@ -56,8 +56,8 @@ export function tickFleet(state: GameState, deltaSeconds: number): FleetTickResu
   const fleet = state.systems.fleet;
   const oreDeltas: Record<string, Record<string, number>> = {};
   const beltPoolDeltas: Record<string, number> = {};
+  const shipOre: Record<string, number> = {};
 
-  // Corp-wide mining skill multiplier (Mining, Astrogeology skills etc.)
   const corpSkillMult = 1 + (state.modifiers['mining-yield'] ?? 0);
   const deepOreBonus  = 1 + (state.modifiers['deep-ore-yield'] ?? 0);
   const beltRespawnAt = state.systems.mining.beltRespawnAt ?? {};
@@ -109,8 +109,8 @@ export function tickFleet(state: GameState, deltaSeconds: number): FleetTickResu
       const hull = HULL_DEFINITIONS[assignedShip.shipDefinitionId];
       if (hull) {
         const hullMining  = hull.baseMiningBonus;
-        const moduleMining = getModuleBonus(assignedShip, 'mining-yield');
-        const pilotMining  = getPilotMiningBonus(pilot);
+        const moduleMining = fittedModuleEffect(assignedShip, 'mining-yield') * moduleEffectScale(state.modifiers, pilot);
+        const pilotMining  = getPilotMiningBonus(pilot, hull.shipClass);
         const moraleMult   = getPilotMoraleMultiplier({ ...pilot, morale: newMorale });
         // Yield per second (normalized; actual rate scaled by the system/belt later in mining.tick)
         oreMinedDelta = (hullMining + moduleMining + pilotMining) * moraleMult * deltaSeconds;
@@ -159,18 +159,19 @@ export function tickFleet(state: GameState, deltaSeconds: number): FleetTickResu
     if (!beltDef) continue;
 
     // Skip belt if currently in respawn state
-    if ((beltRespawnAt[ship.assignedBeltId] ?? 0) > 0) continue;
+    if ((beltRespawnAt[beltKey(miningSystemId, ship.assignedBeltId)] ?? 0) > 0) continue;
 
     const hullMining   = hull.baseMiningBonus;
-    const moduleMining = getModuleBonus(ship, 'mining-yield');
-    const pilotMining  = getPilotMiningBonus(pilot);
+    const moduleMining = fittedModuleEffect(ship, 'mining-yield') * moduleEffectScale(state.modifiers, pilot);
+    const pilotMining  = getPilotMiningBonus(pilot, hull.shipClass);
+    const classMult    = 1 + corpMiningClassBonus(state.modifiers, hull.shipClass);
     const moraleMult   = getPilotMoraleMultiplier(pilot);
 
     // Belt richness from the fleet's current system
     const fleetGroup = fleetGroupForShip;
     const fleetSystemId = fleetGroup?.currentSystemId;
     const richnessFactor = (fleetSystemId && state.galaxy)
-      ? getBeltRichnessForSystem(state.galaxy, ship.assignedBeltId, fleetSystemId)
+      ? getBeltRichnessForSystem(state.galaxy, ship.assignedBeltId, fleetSystemId) * (hasStep(state, fleetSystemId, 'forge', 1) ? FORGE_BELT_YIELD : 1)
       : 1.0;
 
     let territoryMiningBonus = 0;
@@ -185,10 +186,10 @@ export function tickFleet(state: GameState, deltaSeconds: number): FleetTickResu
     }
 
     const isDeep     = beltDef.securityTier === 'lowsec' || beltDef.securityTier === 'nullsec';
-    const deepFactor = isDeep ? deepOreBonus : 1;
+    const deepFactor = isDeep ? deepOreBonus + getPilotDeepOreBonus(pilot) : 1;
 
     // Total yield multiplier for this ship this tick
-    const yieldMultiplier = (hullMining + moduleMining + pilotMining) * moraleMult * corpSkillMult * richnessFactor * deepFactor * (1 + territoryMiningBonus) * deltaSeconds;
+    const yieldMultiplier = (hullMining + moduleMining + pilotMining) * moraleMult * corpSkillMult * classMult * richnessFactor * deepFactor * (1 + territoryMiningBonus) * fleetOreBonus(state, fleetGroupForShip, miningSystemId) * deltaSeconds;
 
     // Apply commander mining bonus if this ship's fleet has a designated commander
     const commanderMiningBonus = fleetGroupForShip
@@ -210,31 +211,43 @@ export function tickFleet(state: GameState, deltaSeconds: number): FleetTickResu
 
     // Accumulate pool consumption for depletion handling in tickRunner
     if (tickTotal > 0) {
-      beltPoolDeltas[ship.assignedBeltId] = (beltPoolDeltas[ship.assignedBeltId] ?? 0) + tickTotal;
+      shipOre[ship.id] = tickTotal;
+      const poolKey = beltKey(miningSystemId, ship.assignedBeltId);
+      beltPoolDeltas[poolKey] = (beltPoolDeltas[poolKey] ?? 0) + tickTotal;
     }
   }
 
   // ── Passive idle repair — ships on idle slowly recover hull damage ────────
-  // Ships whose fleet has an active combatOrder are excluded (can't repair mid-fight).
   const combatActiveShipIds = new Set<string>();
+  const securityShipIds = new Set<string>();
+  const besiegers = new Set<string>();
   for (const f of Object.values(fleet.fleets)) {
-    if (f.combatOrder) {
+    const hunting = isLeaderId(f.combatOrder?.targetGroupId);
+    if (f.awayUntil || (f.combatOrder?.type === 'raid' && !hunting) || (f.combatOrder?.type === 'assault' && !f.combatOrder.resting && !f.fleetOrder)) {
       for (const sid of getOperationalFleetShipIds(f)) combatActiveShipIds.add(sid);
+    }
+    if (f.combatOrder?.resting) getOperationalFleetShipIds(f).forEach(sid => besiegers.add(sid));
+    for (const wing of f.wings ?? []) {
+      if (wing.type === 'combat') wing.shipIds.forEach(sid => securityShipIds.add(sid));
     }
   }
 
+  const repairFly = treeValue(state, 'repairFly');
+  const healed = treeValue(state, 'scars') > 0 ? SCAR_DAMAGE : 0;
   const repairedShips = { ...fleet.ships };
   for (const [shipId, ship] of Object.entries(repairedShips)) {
-    if (ship.hullDamage <= 0) continue;
-    if (ship.activity !== 'idle') continue;
+    if (ship.hullDamage <= healed) continue;
+    const resting = ship.activity === 'idle' || securityShipIds.has(shipId);
+    if (!resting && (ship.activity !== 'transport' || repairFly === 0)) continue;
     if (combatActiveShipIds.has(shipId)) continue;
-    const repaired = Math.min(ship.hullDamage, IDLE_REPAIR_RATE_PER_SEC * deltaSeconds);
+    const repaired = Math.min(ship.hullDamage - healed, idleRepairRate(state) * (resting ? 1 : repairFly) * (besiegers.has(shipId) ? 1 + treeValue(state, 'siegeRepair') : 1) * deltaSeconds);
     repairedShips[shipId] = { ...ship, hullDamage: Math.max(0, ship.hullDamage - repaired) };
   }
 
   return {
     oreDeltas,
     beltPoolDeltas,
+    shipOre,
     newFleetState: {
       ...fleet,
       ships: repairedShips,

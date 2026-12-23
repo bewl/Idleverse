@@ -16,9 +16,54 @@ impact. Each phase is independently shippable and leaves the game in a playable,
 |---|---|
 | **Hybrid Idle** | Background systems (mining, manufacturing, skills) run unattended. Active systems (fleet tasking, trade, missions) reward engagement. |
 | **Earned Automation** | Trade routes, patrol orders, and auto-sell are unlocked through progression, not available from day one. |
-| **Interconnected Economy** | Every system feeds another. Combat loot fuels blueprints, blueprints fuel T2 ships, T2 ships earn better loot. |
+| **Interconnected Economy** | Every system feeds another. Combat loot fuels blueprints, blueprints fuel Advanced ships, Advanced ships earn better loot. |
 | **Meaningful Choices** | Selecting faction alignment, specializing a fleet, or routing a trade lane should have lasting consequences — not just be number-maximization. |
 | **Gradual Complexity** | New layers reveal themselves as the player progresses. The first hour is mine → sell. The first month adds research, combat, and exploration. |
+| **Data, Not Narrative** | Choices are shown as measurable data against a baseline, so the player decides and learns the game. See "Decision UI" below. |
+
+### Decision UI (standing principle, December 2026)
+
+Every recommendation and comparison in the game is data-driven, not narrative. The game does not explain or justify a choice in sentences; it lays out the numbers and lets the player decide. Suggestion buttons stay as shortcuts, but the details behind them are always there.
+
+- **No "why" sentences and no subjective words** such as "better", "richer" or "safer". Show the properties instead.
+- **A baseline row, always.** Alternatives are compared with the current setup:
+  - jobs and belts with what the fleet does now;
+  - market prices with HQ;
+  - ships and fittings with what is fitted;
+  - routes with the route now running.
+
+  With no current setup, the baseline row says so and shows zero.
+- **What to show, where it applies:** current and new values; absolute and percentage differences; resource needs and yields; distance, travel time and security; efficiency and profit.
+- **One value column across the game:** marks per hour at HQ prices, with the raw unit (ore/h, m³, research cores) beside it. All rates are per hour.
+- **Indicators mean good or bad for the player, not plus or minus.** Green ▲ is better, red ▼ is worse, grey is neutral, always with the arrow, never color alone. A shorter trip is green.
+- **Visible sorting.** Lists can be ranked, but the sort key is shown and can be changed, so "best" is only the top row of a sort the player can see.
+- **Short labels for facts numbers cannot say:** locks ("Needs Trade III") and side effects ("Stops: Ferrock Belt, −17.3K ore/h").
+- **Narrow tables:** three or four columns by default, more behind a tooltip or an expand.
+- **Forms:** comparison tables, stat panels, indicators and tooltips.
+
+This refines the calm-UI rule: decision data is shown in structured form when the player looks for it, rather than hidden away.
+
+**Calls to action are always visible (December 2026).** The player should never have to scroll or hunt for the button that does the thing a view is about.
+
+- The main action of a card or view is pinned on screen (the card's footer, or a `TradePane` bar) while its data scrolls.
+- It uses the `solid` button tone, one per view. Other suggested actions use `primary`, the rest `secondary`.
+- The label says what happens and what it costs ("Buy 405 · 748 mk"). When it cannot be done, the label says what is missing ("Costs 748 · short 747 mk").
+- A list of things that can be acted on has the action on each row.
+- A long tab is split into views, each with its own pinned action, rather than stacked sections.
+
+**Controls keep their size; less important panels fold (December 2026).** When space is short, panels do not all shrink together. A control always shows its current setting in words.
+
+- The Lens keeps its full 320px width. When a side panel leaves too little room, Activity folds to its slim strip and Next moves folds to its title bar.
+- Folding is automatic and undoes itself when there is room. A panel the player opens while space is short stays open until they fold it.
+- With almost no room beside the Lens, the Next moves bar sits under it.
+
+**Cut-off text can always be read (December 2026).** Nothing on screen ends in "…" without a way to see the rest.
+
+- Names in tables wrap onto a second line instead of being cut. Number columns keep to one line and the name takes the space that is left.
+- Anywhere else, `truncate` is fine: resting the pointer on cut text, or focusing its row with the keyboard, shows the full text in a small label. `FullTextLayer` does this for the whole app, so screens add nothing and should not set `title` for it.
+- It covers reading a name, not hiding data: numbers and labels the player needs in order to decide should fit without hovering.
+
+**Desktop first (December 2026).** UI is designed and checked at desktop size only until further notice. Phone layouts were holding back the design and doubling the work. A phone version is worked out later from a desktop design that already works.
 
 ---
 
@@ -101,8 +146,10 @@ Visual mockup (desktop and phone): https://claude.ai/artifact/2LPSsNTDWffy69YHBv
 - **Slice 0 (done, December 2026):** galaxy positions and systems are cached per seed in `galaxy.gen.ts`; a single-system lookup dropped from about 0.6 ms to effectively zero, and a full galaxy from about 2.7 ms to zero after the first call. Vitest is set up (`npm test`, also run in the deploy workflow) with tests that pin galaxy output to pre-cache hashes and check tick determinism, tick immutability, and offline-progress determinism. Deviation: narrow selectors were applied to the new shell only. The existing panels still subscribe to the whole `state` and re-render once per tick while open; each panel gets narrowed when it is migrated in slice 4, since those files are being rewritten anyway.
 - **Slice 1 (done, December 2026):** `CommandShell` replaced `GameLayout` (see `ui/shell` in the architecture doc). Deviation: `GalaxyGridView` was not extracted yet. The Galaxy scene hosts the whole `StarMapPanel`, including its own filters, intel, and route-planner chrome, and stays mounted while hidden so its camera survives scale switches. Extraction moves to slice 3, where the inspector takes over that chrome. HQ shows `OverviewPanel` for now, and `ResourceBar` sits at the bottom as the status strip until the activity rail exists. On phone widths the dock rail becomes a bottom tab bar and dock panels open full screen.
 - **Slice 2 (done, December 2026):** Tailwind tokens for the type scale (`text-ui-2xs` 11px through `text-ui-2xl` 22px), `font-ui` / `font-num`, and `surface`, `ink`, and `status` colours. Primitives in `src/ui/primitives`: `Panel`, `PanelHeader`, `SectionLabel`, `ListRow`, `Stat`, `StatusDot`, `StatusChip`, `Meter`, `Timer`, `ActionButton`, `IconButton`, `Segmented`, `Sheet`, and an `Inspector` frame (layout only; the system, belt, fleet, and station content arrives in slice 3). `Timer` ticks itself from one shared interval so panels can drop whole-state subscriptions. The shell's own controls now use the primitives, a DEV-only `?gallery` page shows them all, and the UI instructions file points new and migrated code at them. 11px is allowed only for uppercase labels; body text starts at 13px.
-- **Slice 3 (done, December 2026):** `selectRunningTimers` (`src/game/selectors`) merges skill, manufacturing, reprocessing, research, copy, warp, fleet transit, hauling and belt-respawn timers into one list sorted by time left, with tests; `selectAttentionItems` flags an empty skill queue, idle factory or refinery, and fleet holds at 90% or more. The `ActivityRail` shows both plus fleet hold meters and replaced `ResourceBar`, which was deleted; credits and net ISK/s moved into the top bar. `StarMapPanel` was split into `GalaxyGridView`, `mapControls` and `galaxyMap.model` under `src/ui/scene/galaxy` and replaced by `GalaxyScene`, whose inspector shows Intel (system, belt, fleet, station) and Route tabs. Deviations: the inspector selection is a new `uiStore.inspectorTarget` rather than `focusTarget`, because panels clear `focusTarget` after use. `RoutePlanner` and `FilterPanel` keep their legacy styling for now. The warp banner became an abort-warp button in the map toolbar, while the warp countdown itself is in the activity rail.
+- **Slice 3 (done, December 2026):** `selectRunningTimers` (`src/game/selectors`) merges skill, manufacturing, reprocessing, research, copy, warp, fleet transit, hauling and belt-respawn timers into one list sorted by time left, with tests; `selectAttentionItems` flags an empty skill queue, idle factory or refinery, and fleet holds at 90% or more. The `ActivityRail` shows both plus fleet hold meters and replaced `ResourceBar`, which was deleted; credits and net mk/s moved into the top bar. `StarMapPanel` was split into `GalaxyGridView`, `mapControls` and `galaxyMap.model` under `src/ui/scene/galaxy` and replaced by `GalaxyScene`, whose inspector shows Intel (system, belt, fleet, station) and Route tabs. Deviations: the inspector selection is a new `uiStore.inspectorTarget` rather than `focusTarget`, because panels clear `focusTarget` after use. `RoutePlanner` and `FilterPanel` keep their legacy styling for now. The warp banner became an abort-warp button in the map toolbar, while the warp countdown itself is in the activity rail.
 - **Slice 4, Fleets (done, December 2026):** `FleetPanel` was replaced by `FleetsPanel` in `src/ui/features/fleets`. The panel is a docked frame about 780px wide with its own header (live summary line), a stats strip (ore yield with a sparkline, holds, combat rating, payroll), and tabs with counts. The Fleets tab is a list and detail view: filterable fleet cards with hull silhouettes and hold or jump meters, reserve hulls that open the existing assignment picker, and a detail view whose Overview shows the hero, ship lineup, current order, wings table and commander. From 1280px wide the map moves to sit beside the panel instead of under it, and the selected fleet glows on the map. On phones the list and detail stack with a back button. New pieces: `selectFleetSummaries` and `selectFleetOverview` (`src/game/selectors/fleets.ts`, tested), the `HullGlyph` and `Sparkline` primitives, and `useRateHistory`, a session-only ring buffer for sparklines. Deviations: the detail view's "Orders and setup" tab, and the Ships, Pilots and Operations tabs, still host the legacy components from `features/fleets/legacy/FleetLegacy.tsx` (`FleetCard` gained a `sections` mode with rename, reorder and delete in a toolbar). They are rebuilt one at a time in later passes. The panel root and those legacy hosts still subscribe to the whole game state, memoized per tick.
+- **Fleets with ship art (done, December 2026):** the Command panel uses rendered ships in the Bulkhead look (`src/assets/ships`, a detailed and a simplified picture per hull class, picked by `hullPictures.ts` and drawn by `HullArt`). The open fleet card shows the fleet in formation: `formation.ts` places up to nine ships as large as they fit, clear of each other and of the fleet name, and counts the rest. An open ship shows its picture, stats, pilot, task and fitting. The main navigation uses the matching armor-plate icons (`NavIcon`).
+- **Bulkhead art on every screen (done, December 2026):** goods, buildings and activities have rendered pictures too (`src/assets/goods`, `src/assets/places`). Industry, Mining, Market, Paths, Licences, founding, HQ, the System view, the details panel, Next moves, Activity, Inbox and the return summary use them in place of line icons. Working areas open with a stage card (`StageCard`): the building, its state and one solid main action. Section headings are in sentence case. A Next moves row names the fleet it will use and how many jumps away it is.
 
 ## Scope
 
@@ -114,7 +161,7 @@ Visual mockup (desktop and phone): https://claude.ai/artifact/2LPSsNTDWffy69YHBv
   |---|---|
   | Overview | Dissolved: status bar, activity rail, and inspector cover live state; progression guidance moves to an Objectives entry under More |
   | Inbox | Top-bar inbox drawer (unchanged behavior) |
-  | Skills | Pilots panel (corp skills as a section, pilot skills per pilot) |
+  | Skills | Pilots panel (corporation skills as a section, pilot skills per pilot) |
   | Mining | Fleets panel plus the inspector for a selected system or belt |
   | Fleet | Fleets panel (fleets, wings, ships); hangar as a sub-view |
   | Manufacturing, Reprocessing | Industry panel (one ore-to-goods pipeline view: reprocessing, manufacturing, research sections) |
@@ -138,7 +185,7 @@ Visual mockup (desktop and phone): https://claude.ai/artifact/2LPSsNTDWffy69YHBv
 ## Risks / Open Questions
 
 - An always-mounted canvas costs GPU and battery on phones; pause the render loop when the scene is fully covered or the tab is hidden.
-- The guided tutorial targets classic-shell anchors and is currently disabled (`TUTORIAL_ENABLED`); it needs new anchors before it is re-enabled.
+- The guided tutorial was retired in December 2026; Next moves leads replaced it (see Initiative — Early-Game Polish).
 - What the HQ scale view should show beyond a facility list.
 - Unmigrated panels were built for full-width tabs and will look cramped or stretched inside the shell until they are migrated.
 
@@ -161,13 +208,13 @@ Visual mockup (desktop and phone): https://claude.ai/artifact/2LPSsNTDWffy69YHBv
 
 ## Goal
 
-Make the 3D galaxy map the place where players research and plan their next moves. A lens colours stars by one measure and stacks question filters, matching systems light up on the map, and the results lead straight to actions.
+Make the 3D galaxy map the place where players research and plan their next moves. A lens colours stars by one measure and stacks question filters, and matching systems light up on the map. The lens only filters data: it holds no actions, and orders are given from a system's own card.
 
 ## What Was Built (December 2026)
 
 - Lens model in `src/game/selectors/mapLens.ts` (tested): nine measures (price, stock, makers and users, market size, jumps away, ore belts, faction, security, hostile groups), each with a label, description, group (Market, Map, Safety) and whether it needs a visit. Question filters combine with AND; `evaluateLens` returns colour values, matches, the colour scale and ranked results.
 - Map drawing in `GalaxyGridView.tsx`: lens colours on stars, a heat glow on the galactic plane and a column whose height tracks the value; non-matches fade, unknown systems stay faint grey. The lens replaced the old Map / Ore / Trade / Fleets / Factions overlay buttons and the trade tint.
-- Lens panel in `src/ui/scene/galaxy/LensPanel.tsx`: views (built in and saved to localStorage), colour picker, good picker, question builder with editable numbers, a jump origin picker, a note when visit-only readings cover few systems, and a results list that moves the camera, with Route and Trade buttons. Opening the lens when it is off starts on Market size.
+- Lens panel in `src/ui/scene/galaxy/LensPanel.tsx`: views (built in and saved to localStorage), colour picker, good picker, question builder with editable numbers, a jump origin picker, a note when visit-only readings cover few systems, and a results list that moves the camera and selects the system. Results have no action buttons. Opening the lens when it is off starts on Market size.
 - Shared `Dropdown` primitive in `src/ui/primitives/Dropdown.tsx` (navigation logic in `dropdownNav.ts`, tested): icons, descriptions, trailing marks, group headings, disabled options, full keyboard support, a bottom sheet on phones, and `onHighlight` for previewing a choice. The lens panel uses it for all its menus, with a lens preview on the map while hovering. It covers the rich dropdown planned as step A3b of the UI Overhaul initiative, without search.
 
 ## Follow-Up Slices
@@ -206,10 +253,13 @@ Make the galaxy map the place the player operates from: work is started, watched
 1. **Leads and the order preview** (Active): `src/game/selectors/leads.ts` works out suggested moves from existing calculations: an idle mining wing and the best free belt in its system, an idle mining fleet with no free belt and the nearest system that has one, a fleet hold ready to haul to HQ, and, with Trade III and a free slot, the best trade, import or export run for an idle fleet. Leads show as markers above their systems and as a short list on the map; picking one moves the camera, draws its route and opens a card with **Confirm** and **Not now**.
 2. **Right-click menu on systems** (built, December 2026): right-click, or long-press on touch, opens a menu grouped as Fleets here (mine the best belt, haul to HQ, patrol), Send a fleet (the three closest free fleets, with jumps and flight time), Running here (pause or resume routes, stop a trip, end combat, recall to HQ) and links to Inspect, Trade and Route. Orders that send a fleet somewhere show a preview with the route drawn on the map before Confirm; others act at once and confirm with a short message. Next-move diamonds on the map are clickable. Model in `src/game/selectors/systemActions.ts` (tested); orders run through `useMapOrders`, shared with leads. Starting a trade route from the menu is still to do.
 
-**Zoom into a system** (built, December 2026): with a system selected on the galaxy map, scrolling or pinching in past the closest zoom fills a "Keep zooming to enter" bar, then the camera dives into the star and the System map grows out of it. Scrolling out on the System map, or its Galaxy button, plays it in reverse and lands back on the galaxy with that system selected. Every Open system button uses the same zoom. The System map now shares the galaxy look: the same black, nebula colours, mono labels, gold selection rings and operation colours, with its star field kept still while the system zooms. Reduced motion skips the animation. State lives in `uiStore.systemZoom`; the camera moves are `diveInto` and `emergeFrom` on the galaxy map handle.
+**Zoom into a system** (built, December 2026): the galaxy and a system are one continuous zoom. Scrolling or pinching in on a charted star opens its system as a small ring around the star from about 7.6 light-years; it grows as the camera closes in while the galaxy fades behind it, and scrolling out plays the same thing backwards. There is no screen swap, no "keep zooming" bar and no flash. One long scroll settles on the whole system with its star in the middle; after a pause, scrolling zooms on the pointer. Uncharted stars stop the zoom instead of opening. Open system, Galaxy and Show on the galaxy map fly the same path. Reduced motion skips the flights and the easing. The code is `ui/scene/zoomLink.ts` (matching cameras, distances and fades) and `ui/scene/mapFlight.ts` (easing and flights); `uiStore.openSystemId` is the system showing through the galaxy, and `crossTo` hands the player over.
+
+**System view** (rebuilt, December 2026): a tactical chart in the galaxy map's style. Orbits, belts, the station, fleets, signals and NPC convoys are drawn on one tilted plane, with neighbouring systems as small grey arrows on the rim, placed in their real direction. Belts thin out as their ore is mined. Drag turns, Shift+drag or middle-drag moves, scroll zooms, double-click resets. The "In this system" list opens the same cards as the markers. Behind it is the galaxy's own sky: `ui/scene/backdropPaint.ts` paints the same background stars and nebulae for both maps, each at its real place, so the haze stays put through the zoom and differs from system to system. Every other system's star is in that sky too, at its real place: charted ones bright, uncharted ones faint, in the galaxy map's colours and a little under half its size. Charted stars, and uncharted ones within one jump, can be pointed at and picked, which opens the same card as a gate. The line past each gate leads to that neighbour's real star. What belongs to the system reads first: its own things have bright two-line names, neighbours have small grey names outside the rim, and stars have no name until pointed at. The chart's disc is shaded, so stars behind it fade back and cannot be picked.
+**A galaxy ten times bigger** (built, December 2026): the galaxy grew from 400 to 4,000 systems and from 200 to 632 light-years across, keeping systems 4.8 light-years apart, so jump ranges, speeds and each neighbourhood stay as they were and crossing the galaxy takes about three times the jumps. Route finding uses a cached jump graph (`src/game/galaxy/jumpGraph.ts`) with breadth-first search and a heap for safest routes, about 0.02 ms a route instead of 200 ms. Names are unique, region names follow position (one faction in one 8×8 region cell shares a name), and the systems a fleet flies through count as visited. The map draws stars and lens clouds from cached images, paints the background stars straight into pixels, labels only the nearest 240 systems, and stops zooming out once the galaxy fits; clicking prefers the nearest star under the cursor. Lens colours come in 16 steps per scale. Saves are now version 4: an older save is copied to `idleverse-save-backup-v3` (or its own version number) and a fresh game starts.
 3. **Fleet orders mode**: select a fleet, reachable systems light up, hover shows the route and time, click or drag to order.
 4. **Drawing trade routes as arcs** with profit per hour, reusing the trade-run calculations.
-- **Operation markers** (built, December 2026): every system with corp operations gets a ring split into coloured arcs, one per kind (HQ, production, mining, trade, combat, outpost, parked fleet), with matching icons beneath once zoomed in. The hover card lists each operation, and the map filters can hide the markers or show only the player's systems. Model in `src/game/selectors/operations.ts` (tested).
+- **Operation markers** (built, December 2026): every system with corporation operations gets a ring split into coloured arcs, one per kind (HQ, production, mining, trade, combat, outpost, parked fleet), with matching icons beneath once zoomed in. The hover card lists each operation, and the map filters can hide the markers or show only the player's systems. Model in `src/game/selectors/operations.ts` (tested).
 5. **Signals**: quiet pulses at systems with a sold-out route, a full hold, a stalled fleet or hostiles on a route, sharing the leads list.
 6. **Simpler lens panel**: open on the view picker and results, with colours and questions behind **Refine**.
 
@@ -222,6 +272,400 @@ Make the galaxy map the place the player operates from: work is started, watched
 ## Files Likely Affected
 
 - `src/game/selectors/leads.ts` (new), `src/ui/scene/galaxy/LeadsPanel.tsx` (new), `GalaxyScene.tsx`, `GalaxyGridView.tsx`
+
+---
+
+# Initiative — Galaxy Layout
+
+**Goal.** One cohesive stellar landscape of neighbouring regions with recognisable geography, not a disc and not a set of islands.
+
+**Decisions.**
+- Jumps stay range-based (15 LY base, slider up to 45 LY). Chokepoints come from navigation rules on borders, not from empty space.
+- Regions grow outward from a core along a main axis with overlapping footprints. Stars come from one galaxy-wide density field (region lobes times coherent noise), which gives uneven edges, peninsulas, varied density and occasional voids.
+- Each system joins the region with the strongest influence where it sits (warped by noise, then smoothed), so borders are broad and irregular. Constellations divide each region's territory without gaps.
+- A few remote regions sit apart, reached by a short corridor.
+- Every region has a holder (a faction, or none). Border permeability (open, restricted to corridor stretches, gated, or closed) depends only on how the holders regard each other (`FACTION_RELATIONS`), plus a small chance of a hazard border. Security plays no part. `canJumpBetween` in jumpGraph.ts enforces it, and every system stays reachable from home.
+- Security comes from civilisation's influence spreading over the allowed jump network, averaged by constellation, with a few deliberate exceptions (patrolled crossings, Dim space pockets, a remote outpost).
+- Every setting lives in `DEFAULT_GALAXY_LAYOUT`. Save version 6 starts fresh; older saves are backed up.
+
+**Map.** "Show Regions" (Display) shows region names that fade as you zoom in, cyan gate crossings and amber corridor stretches. The inspector marks border-crossing systems. The backdrop stars and nebulae follow the real systems.
+
+**Files.** `src/game/galaxy/galaxyLayout.ts`, `galaxy.gen.ts` (regions, factions, placement), `jumpGraph.ts`, `galaxyMap.model.ts` (backdrop, region overlay), `GalaxyGridView.tsx`.
+
+# Initiative — Living Economy
+
+**Status:** Active
+
+## Goal
+
+Markets change on their own, so the trade network has news: goods run short or pile up in parts of the galaxy for a day or two, prices follow, and the player sees it at a glance on the galaxy map before drilling into a system.
+
+## Decisions
+
+- **Market events on a fixed schedule.** Shortages, gluts and construction booms come from the galaxy seed and the clock (`src/game/systems/market/marketEvents.ts`), so they cost almost nothing, need no saving, and stay right across time spent away. About 15 run across the galaxy at once, each 12 to 48 hours long, reaching 12 to 30 light-years from a centre system and fading towards the edge. Each builds up, holds, then winds down.
+- **Events move the stock a market settles at**, and the existing stock and price rules do the rest, so prices drift rather than jump. A shortage at its peak pushes the price to the cap (+40%), a glut down towards the floor. Events on ores and parts also reach the goods made from them through the industry rule (an ore glut makes nearby minerals cheaper).
+- **A quiet start.** A new corporation sees no events for its first two hours, so it learns the steady market first.
+- **The map comes first.** Events always show on the galaxy map, kept subtle: a soft tinted area (orange shortage, teal glut, violet boom) with a small marker at its centre, thin outlines while a lens is on, a dashed outline with "?" for rumours (events near charted space but not touching it), and one gentle pulse when a new event appears. Map filters can hide them. Events far from anything charted are not shown.
+
+## Slices
+
+1. **Event engine and map layer** (built, December 2026): schedule, reach and ramps, the effect on stock, prices and industry, tests (`marketEvents.test.ts`), the always-on map areas and the Show Market Events filter.
+2. **Drilling in** (built, December 2026): hovering a system inside an event adds an event block to the hover card (good, phase and time to the next change, systems reached, price there or at the centre, nearest supplier or buyer). An outlined, moving dashed line runs from the nearest charted market that can supply it (for a glut, to the nearest buyer), measured in jumps at 15 LY. Clicking an event's map marker or its row in Next moves opens the centre system and switches to the Prices lens for the event's good. The "Market events" lens shows every known event across all goods (orange where shelves empty, teal where they flood), with two questions to filter on. Next moves lists the nearest known events under the leads. Events never touch goods that are not sold on markets (Outpost Cores). Code: `src/game/selectors/marketEvents.ts`, `MarketEventCard.tsx`, `marketEventView.ts`, `LeadsPanel.tsx`.
+3. **Recovery by traffic** (built, December 2026):
+   - **Length by place.** An event's length scales with its centre: Lit space ×0.8, Dim space ×1.1, Dark space ×1.5, times hub ×0.8, town ×1, outpost ×1.15. A Lit space hub event runs about two-thirds as long as before, and a Dark space outpost one about 1.7 times as long. It is still fixed by the seed and the clock.
+   - **Ending one.** Selling an event's good inside a shortage or boom, or buying it out of a glut, counts towards relief. Trades at the centre count in full; at the edge they count 35%. What it takes is 60% of the gap at the centre's normal stock (the gap is capped at 100% for gluts), so a hub needs tens of thousands of units and a Dark space outpost a few hundred. Once covered, the event fades away over two hours. Progress is saved in `galaxy.eventRelief`, one small record per event, dropped when the event ends.
+   - **Credit.** A tick step pays 5% of the relief's worth at base prices (×1.3 in Dim space, ×1.7 in Dark space), on top of the high prices the trades already earned. It adds standing with the faction holding the centre (+10 Lit space, +15 Dim space, +20 Dark space) and sends an Inbox note that links to the system.
+   - **On the map.** The hover card shows "Deliver (or Buy) about N more to end it" with a progress bar. Next moves rows show "Relief 40%" and then "Ended by you · fading".
+   - Code: `marketEvents.ts` (length, intensity with relief), `market.logic.ts` (counting relief in `recordMarketTrade`), `eventRelief.ts` (credit), `eventRelief.test.ts`.
+4. **Trade route health** (built, December 2026):
+   - **Judged before buying.** Before each run loads, `forecastRouteRun` prices what that run would earn at both ends, including how the run itself moves the price. **Healthy** means a margin of at least 5%, **Thin** means under 5%, and **Losing** means the run would lose money.
+   - **Auto-pause.** It is on for every route by default and can be turned off per route. A losing route stops before it spends any marks, and the Inbox says so once and names the likeliest cause: an event glut at the destination, an event shortage at the source, your own deliveries flooding the destination, your own purchases draining the source, or the two prices drifting together.
+   - **Auto-resume.** A route paused for a loss restarts by itself once its next run has looked healthy for 30 minutes, with an Inbox note. Turning a route on or off by hand clears the auto-pause state.
+   - **Shown in the game.**
+     - Trade lanes are green, amber when thin, and red when losing (dashed while paused).
+     - Both route lists show a health chip, the next run's margin, the cause and the auto-pause switch.
+     - Next moves suggests "Pause" for a losing route whose auto-pause is off, and "Resume" for a paused route whose margin is back.
+   - Code: `market.logic.ts` (forecast, pause and resume in `tickTradeRoutes`), `selectors/routeHealth.ts` (cause), `RouteHealthChip.tsx`, `routeHealth.test.ts`.
+5. **NPC convoys and forecasts** (built, December 2026):
+   - **Convoys.** Small markers with short trails fly on a fixed rhythm, so their positions follow from the clock alone. Since the NPC trade network below they are the ships of real NPC routes: drawn in their owner's faction colour, relief convoys with a small ring, and only while laden. "Show NPC Trade" in Filters hides them.
+   - **Market Intelligence** (Trade skill, rank 2, needs Trade II). Each level sees market events 4 hours further ahead, up to 20 hours. Below level III a forecast names only the region; from level III it names the exact system and draws a faint dashed ring there. Forecasts come from the same fixed schedule as live events, so they are always right. They appear under "Coming up" in Next moves.
+   - Code: `selectors/convoys.ts`, `upcomingMarketEvents` in `marketEvents.ts`, `marketEventForecasts` in `selectors/marketEvents.ts`, `convoys.test.ts`.
+6. **NPC trade network** (built, December 2026). NPC ships now really trade, so the player can see, join or push out a route.
+   - **Routes.** Each town and hub may send traders to a better price. Which corporation flies the route decides how far it goes and how small a gap it takes (item 7). A route lasts up to 48 hours before its traders choose again. New ones grow over 8 hours and wind down over the last 4. Full size leaves 50% to 70% of the gap open.
+   - **Stock.** Convoys take a load where they buy and add it where they sell, so prices move with them. Loads are small, usually around 0.1% of a market's normal stock. A route's steady flow is what moves the price.
+   - **Relief.** Known and unknown events also draw a small relief route, at most 8% of what the market uses or makes an hour, so it eases a shortage without ending it.
+   - **The player.** When the player's own trades close the gap, NPC traders shrink and then leave, over 3 to 12 hours depending on the corporation. There are no price wars and nobody attacks the player. After the player stops they stay away 2 to 36 hours, then grow back over 8. A working post at one end triples both; posts at both ends keep them out while they stand.
+   - **What the player sees.** Only routes touching a charted system. Uncharted ends show a distance, not a name.
+     - System card: "NPC trade here", sorted by marks per hour, with units, marks, what the route is doing and the next convoy.
+     - Buy list: a Stock column, with ▲ or ▼ for ten seconds after a convoy calls.
+     - Route setup: a table of price gap, earnings and NPC units with no NPCs, with NPCs now, and after the player joins, then the amount at which they leave.
+     - Running routes: what NPCs carry on the same markets now and at full size.
+     - Map: a calm default. About 12 dim ships drift near where the player looks, and lines show only for routes the player shares.
+       - Hovering over or selecting a system draws its routes with arrows, each labelled at the far end ("Ferrite 1.2K/h").
+       - The "NPC trade" lens draws the 15 busiest routes in full and the rest faintly, for all goods or one.
+       - A route to an uncharted system is a stub that fades out, pointing the right way.
+       - Hovering over a ship shows its owner, cargo and destination; clicking opens the corporation's page.
+       - Colliding system names keep the more important one: selected, current, hovered, on the route, where the player operates, then the bigger market. Security tags wait for a close zoom.
+     - Activity: a route the player shares opens, reaches full size, closes, is pushed out or returns.
+   - **Time away.** Routes follow the seed and the clock, so nothing needs replaying. Lanes the player pushed on move in the same one-minute steps as live play, and past the 24-hour cap in one last step. News from time away lands in Activity, latest item per route.
+   - **Not modelled:** NPC deliveries do not change how well local industry runs.
+   - Code: `systems/market/npcTrade.ts` (routes, effect on stock, answer to the player), `marketLean.ts` (standing prices), `selectors/npcTrade.ts` (tables, comparison), `selectors/convoys.ts` and `npcTradeLayer.ts` (map), `NpcTradeHere.tsx`, `NpcRouteCompare.tsx`, `npcTrade.test.ts`.
+7. **NPC corporations** (built, December 2026). Every NPC route belongs to one of 16 corporations made from the galaxy seed. Five lean Authority, four Longroad, three Cartel, two Veldris and two are independent.
+   - **Character.** Each has a name, a speciality, a home, and traits: reach, smallest gap it opens on, gap it leaves at, how long it takes to leave and to return, how much of a gap it closes, trip time, and how much more it wants for risky space. Strengths come with costs. The game shows these as numbers, never as labels such as "aggressive".
+   - **Size.** A corporation runs a share of its possible routes. Good business grows it over days and being pushed out shrinks it, between 30% and 100%, so none dies and none attacks the player.
+   - **Contact.** The player starts knowing none. An unidentified one shows as "Unidentified Authority trader", with its goods and amounts. Five contact identifies it, from trading the same good on its markets, a fleet or working post where it calls, looting an archive in space it works, or pushing it out of a route (at once). The game never says how many exist.
+   - **Corporations panel** (Earn, next to Market). A table compares the player's corporation with the identified ones and the traders seen. Each has a page: size, home, how it trades next to the average, markets shared with the player, routes and history.
+   - **Competitor Analysis** (Trade skill, rank 3, needs Market Intelligence I). Untrained shows name, faction, speciality and routes touching charted systems. I adds size and mk/h, II home and reach, III when it leaves and returns, IV narrower ranges and routes in uncharted space, V exact numbers and its next route. Hidden facts show the level they need. The comparison in route setup stays free for everyone.
+   - **Activity:** a corporation is identified, or an identified one grows or shrinks by 20% of its routes.
+   - **Later:** standing, deals and rivalries between corporations are not designed yet.
+   - Code: `systems/corporations/npcCorps.ts` (cast), `npcCorpLife.ts` (size, history, contact), `selectors/npcCorps.ts` (what the player can read), `ui/features/corporations/`, `npcCorps.test.ts`.
+
+## Files Likely Affected
+
+- `src/game/systems/market/marketEvents.ts` (new), `market.logic.ts`, `src/game/selectors/marketEvents.ts` (new), `GalaxyScene.tsx`, `GalaxyGridView.tsx`, `mapControls.tsx`, `galaxyMap.model.ts`
+
+---
+
+# Initiative — Early-Game Polish
+
+**Status:** friction log done; first fixes built, December 2026. See `docs/early-game-friction-log.md`.
+
+## Goal
+
+Make the first hours work for a sci-fi fan who has never played an idle game. (This said "on a phone first" until December 2026, when the game moved to desktop first; see Decision UI above.) The early game ends at the first real choice between strategies, around Trade III plus a first route or a first post. The scripted tutorial has been retired in favour of Next moves leads.
+
+## Built — mining blockers and public charts
+
+1. **Belt depletion is per system.** Belt ids are shared by ore type across the galaxy (`belt-ferrock`), so pools and respawn timers are now stored under `systemId:beltId` (`systems/mining/beltKeys.ts`). Mining a belt dry in one system no longer empties that ore everywhere. On load, older entries keyed by belt alone are dropped, so those belts start full.
+2. **Miners stand down when their belt runs dry.** Ships lose their belt and switch to idle, so the fleet reads as idle and Next moves offers "Mine …" for another free belt here or "Move to … to mine" for a charted system nearby. On load, ships left "mining" with no belt are set to idle.
+3. **Stranded ore goes home.** A fleet that has stopped mining and holds only ore now unloads at HQ, or flies it home when nothing mineable is left where it is. It no longer waits for an 80% hold (`systems/fleet/idleOre.ts`). Trade-route fleets and trade cargo are left alone.
+4. **Belt timers say where.** Activity reads "Ferrock Belt respawn · mined out in Firstlamp" and carries the system id.
+5. **Public star charts.** Every corporation starts with the Lit systems of its starting constellation charted (about 50 systems; the starting region is about 580 Lit systems and stays uncharted). They are added to `visitedSystems`, the same charted record Relay posts write to, at new game and on every load (`withPublicCharts` in `galaxy/charted.ts`). Leads, the Move list, search and the market all see them. Uncharted space now begins at the constellation's edge.
+
+## Built — Next moves leads
+
+Next moves now has something for every early stall. The new leads come from the same numbers as the HQ cards (`selectors/growthLeads.ts`); explore lives in `selectors/leads.ts`. Kind weights are in `selectors/leadWeights.ts`.
+
+1. **Train a skill** when nothing is training. A new corporation is asked for Trade I first ("Opens the market, so you can sell the ore waiting at HQ"). Then come the Hauler's skills, then `suggestNextSkill`. Each one says what it opens or adds, and the list shows its training time.
+2. **The road to a first Hauler**, one step at a time, once the market is open: Industry I → Reprocessing I → Ship Handling I → Industrial I → refine an ore that gives a missing mineral → build the parts it lacks (counting parts already queued) → build the Hauler → deploy it → add it to a fleet in the same system as a hauling wing. Each step says why. Its parts and their minerals are kept out of sell leads until it is built (`nextHaulerStep`).
+3. **Sell** the most valuable stock at HQ when it is worth at least 500 mk, shown with "+marks". It is offered for any good priced at least 5% above average, and for ore while the refinery is closed or refining it pays less than selling.
+4. **Refine** or **build** when the refinery or the factory is idle and the job pays, using the Industry "Best jobs" ranking.
+5. **Chart** an uncharted system up to 6 jumps away, for an idle fleet with nothing else to do. Lit space is preferred.
+6. HQ leads show facts (training time, price, job length) in place of fleet and route. The note saying what a confirmed lead did now fades after 6 seconds.
+
+**Tutorial retired.** The scripted tour, already switched off, was removed: its sequence, overlay, layer, save field, store actions and every highlight in the screens. Older saves lose the `tutorial` field on load. Next moves now gets its first leads right after the save loads, not 5 seconds later.
+
+**Map fixes found while verifying.** Going from Fleets to HQ could break the galaxy camera with NaN, leaving the map black, because `keepVisible` ran while the canvas measured 0×0; it now skips a hidden canvas. Nebula drawing skips non-finite positions. The backdrop gained 34 seeded nebula clouds of two to four lobes, scattered through and around the galaxy (`galaxyBackdrop`), since the per-region glows alone were lost under labels and borders. The clouds were then toned down to muted colours at about a third of the brightness.
+
+**Zoom to pointer.** With no system selected, the mouse wheel zooms toward the pointer: around the star under it when there is one, otherwise around the point where the pointer meets the galaxy plane. With a system selected, the wheel still zooms on the camera's focus.
+
+**Map readability.** With Show Territories on (its own Display filter, separate from Show Regions), each region gets a faint territory fill in its main holder's colour (unclaimed regions are grey; regions sharing a holder alternate in lightness), with an edge where it meets open space or another region (`regionTerritories`, drawn in `GalaxyGridView`). Every spot within reach of a system belongs to the region of the nearest system only, so neighbouring regions never overlap and share a single seam. Fills and region names are faint by default; hovering a region on desktop brightens its fill, edge and name, and its name shows even when zoomed in past where names normally fade. Ownership is worked out once, flat on the galaxy's own plane (a 2-unit grid; systems in the same small cell are merged, about 2,400 points for 4,000 systems), and each region's outline is traced from that grid (marching squares) and smoothed. Each frame only projects those fixed outlines into the view, so territories turn and tilt with the galaxy instead of reshaping as the camera moves; hovering finds the region by where the pointer meets that plane. Territories fade out as the view approaches edge-on, where flat shapes would only be noise. The fill fades out as the camera closes in (gone below 60 units), while the edges stay until about 18 units, so you can still tell which region you are in up close. Under a lens, territories still draw but dimmer, so a saved lens can never hide them without a visible reason. The Filters legend now explains border gates, corridors, jump lines and trade route colours with line samples, and hovering a gate or corridor line on desktop shows which regions it joins.
+
+Not done: the hauler chain stops at "add to a fleet". Pilots and the first trade route are the next links. If the Hauler is deployed where no fleet is, the chain waits with no lead.
+
+**Deployed ships count toward net worth.** Net worth now adds every deployed ship at its hull's sale price plus its fitted modules, priced like stock at HQ (`fleetNetWorth` in `selectors/hq.ts`, tested), so deploying or fitting a ship no longer lowers it. Starting ships count too, so existing saves rise once. The mining frigate was repriced from 80K to 36K, below the Hauler (38K): its parts are worth about 29.8K, and at 80K it was 2.7 times its parts (the frigate is about 2 times, the Hauler 1.4) and dwarfed a new corporation's net worth. Base prices are design constants, so on load the game's defaults now win over a save's stored copy, and rebalances reach existing saves. Open: hull damage does not lower a ship's value yet.
+
+**Work in progress counts toward net worth.** Ore in queued refinery batches and the inputs of queued factory jobs count at their sale value (`workInProgressNetWorth`, tested), so starting a job no longer dips the headline number until its output lands.
+
+**HQ is for review (December 2026).** An Overview dashboard and eight sections (Fleets, Crew, Assets, Territory, Trade, Industry, Money, Progress) with drill-down to single ships, pilots, runs, stations and goods. Periods are 1 hour, 24 hours, 7 days, since the last visit, or any stretch dragged on a chart. HQ gives no orders. See `Idleverse_HQ_PLAN.md`.
+
+**Pilots are paid.** The wage shown when hiring is now charged a little at a time. It stops at zero marks and never becomes a debt.
+
+**Starting market.** The market is open from the first minute. Until Trade I, every sale loses a 10% broker fee (`NEW_CORP_BROKER_FEE`, `newCorpBrokerFee`); Trade I no longer opens the market, it ends the fee, and the Trade I lead says how much that is worth on the ore at HQ. Each manual sale gives feedback: a "+marks" pop under net worth, and a receipt on the sell panel saying how far the local price fell from the sale. Sales a moment apart, as with Sell everything, share one receipt. The sell button quotes what the sale really pays, after the price slides with volume. Every new corporation meets a first shortage: Ferrock runs short around HQ 8 minutes after founding, for 5 hours (`firstShortage` in `marketEvents.ts`, outside the regular schedule and its grace period), so the price is seen to move and selling pays more for a while.
+
+**Road to a first trade route.** A Hauler deployed where no fleet is free gets a "Form a fleet" lead instead of a dead end. Once the first Hauler flies with the miners, the skill lead points to Trade II and Trade III, which open routes. With Trade III trained and no route running, the Hauler chain starts again for a trade Hauler (`haulerPurpose`): build, deploy, then form a trade fleet of its own, which the existing trade leads then pick up with profit per hour.
+
+**Scans say what they are doing (December 2026).** A scan suggestion lists cost, scan time, the chance of a find, average research cores and average worth, with a short explanation when a label is pointed at. While a fleet scans, Running shows the signals and time left (a click opens the system) and the galaxy map draws a ring that fills around the system. When the system is scanned out one notice gives the sites, the goods, their worth and the next stop, including when there were no signals. HQ lists the last 20 scans.
+
+**Mining stalls.** Fleet summaries carry a stall reason (`FleetStall`: hold full, belt mined out with the time it grows back, or no pilot), shown in amber on the fleet card with an amber status dot. A wing on a mined-out belt counts as free for the mining lead ("its belt is mined out, X is right here"), and a mined-out fleet with no free belt nearby gets the move lead. Lit belts hold three times as much ore and grow back in 2 hours instead of 4: the starter fleet mines 4.8 ore a second, which emptied the old home belt in about 35 minutes.
+
+**Phone pass.** Region names no longer overlap: the hovered region places first, then larger regions, and any name that would collide is skipped. Market events at the player's own system say "here" instead of "0 LY". On a phone only the newest toast shows, with a count of the rest in the inbox. Search already flies the camera to the result. Not done yet: bigger tap targets, inspector size, and region highlight on phones.
+
+**First-hour playtest fixes.** A phone playtest of a new save found the Hauler path dead-ending at about 45 minutes and the bank stuck after the first sale. Fixes:
+- Buying what you can't make. A Hauler's Thruster Nodes and Condenser Coils need Vexirite, Cindrium and Galvium, which a new corporation's ore does not refine into. When no ore the corporation holds, has queued or is mining refines into a mineral, Next moves offers to buy the shortfall at HQ (a few hundred marks), with a note to sell ore first if the bank can't cover it.
+- Selling what the refinery can't use. The refinery gets through 6,000 ore an hour. Next moves keeps an hour of refinery work at HQ, less what is queued, and offers to sell the rest even when refining pays more.
+- Auto-sell instead of nagging. After the player has sold an ore by hand once, and once the refinery is open, the sell lead becomes an auto-sell offer that keeps an hour of refinery work. If auto-sell is already selling ore the refinery needs, a "Keep it for the refinery" lead raises its floor.
+- Factory jobs leave Hauler parts alone. While a Hauler is still to come, the idle-factory lead skips recipes that use its parts. Activity only calls the factory idle when something can be built.
+- Market events move traded stock. A market remembers a trade as its distance from the stock it was settling at, so a shortage that starts after the player sold there still raises the price.
+- Better skill picks. Once the Hauler skills are trained, Trade II and III come next. Skill reasons no longer start with "Nothing is training.", and unlocks read as sentences ("Unlocks the Frigate recipe.").
+- Phone start view. The map flies to home once per visit on a phone, instead of opening on the whole galaxy.
+
+**Road to the first route, second pass.** Playing on past the first Hauler showed a flat half hour while Trade III trained, then the second Hauler only starting after it. Fixes:
+- The trade Hauler is suggested as soon as Trade III is training, so it is built by the time the skill is.
+- After Trade III, the skill lead suggests Trade IV and V, each adding a trade route slot, instead of unrelated skills.
+- Trade leads show "Each run buys X of cargo" on their card, and say so in the reason when a run spends more than 40% of the bank. A run is cut down to at most 80% of the bank, so a smaller first route is offered early instead of waiting for the bank to cover the biggest one.
+- While no route runs, trade leads rank above routine factory and market work, so the first route is the top Next move once a trade fleet is free.
+
+**Factory prices follow their inputs.** Made items were priced by hand, and margins ran from +436% (Cargo Racks, about 370K mk/h) to −61% (Reactor Lattice, which lost money). Every made item is now priced at what its inputs cost plus a wage for the factory's time: `wage per hour = 30,000 × (input cost / 1,000)^0.3`, worked out component first, then module and ship, and rounded. Margins now run from 4% to 50%. Small jobs pay about 20–50K mk/h, near a first trade route, and big ones pay more (a Cruiser about 160K/h) without ever being several times their inputs. Notable moves: Cargo Racks 7,500 → 1,660, Hull Plate 800 → 540, Thruster Node 2,000 → 3,300, Heavy Fire Control 28K → 105K, Cruiser 420K → 324K, mining frigate 36K → 30K; the Hauler stays at 38K. `manufacturing.balance.test.ts` keeps every recipe's margin between 3% and 60%. Ores, minerals and research cores are unchanged. Advanced goods follow the same rule the other way round: their prices stayed, and their inputs and build times were changed to fit (Advanced Hull Plate, ten at a time: 40 Hull Plate, 12 Shiftglass and 18 Greenglass in 20 minutes; Covert Ops: 9 Shiftglass in 35 minutes, down from 15 Shiftglass in 15).
+- A purchase toward the Hauler is only offered once the bank can cover it, instead of showing a lead that fails.
+- Ore that auto-sell already sells gets no sell lead.
+
+## Corporation focus (December 2026)
+
+Players specialize from the first minute, so a new save asks what kind of corporation it is. The focus is a head start and a guide, never a class: every licence, skill tree, order and screen stays open to everyone. In the game it is called **Main focus**.
+
+- **Founding screen** (`ui/features/founding`). A new save shows only this until it is done: name (required), motto (optional) and four focuses side by side with the same facts for each. The game does not tick or save while it waits (`corp.awaitingFounding`).
+
+  | Focus | Ships | marks | Licences | Starts in | First move |
+  |---|---|---|---|---|---|
+  | Mercenary | 2 Frigates | 10K | Patrols, Raids, Frigates I | Nearest Dim space, 25 Dim systems charted | Patrol a pirate system |
+  | Explorer | 1 Frigate | 40K | Scanning, Archives, Frigates I | HQ | Scan the home system |
+  | Trader | 1 Hauler | 32K | Broker seat, Trade routes I, Haulers | HQ | Start a trade route |
+  | Industrialist | 1 Mining Frigate | 40K and 2,000 Ferrock | Factory, Refinery | HQ | Refine Ferrock |
+
+- **What the focus drives.** Next moves, the order licences are suggested in, 20% off the focus's licences, which HQ card comes first, and what an idle fleet is told to do.
+- **Next moves** lists problems first, then the focus's own work, then exactly one suggestion from another focus with that focus's name on it. The panel title names the focus.
+- **Suggestions agree with each other.** Only an industrialist is told to sell ships; for everyone else a ship in the hangar is there to fly. An industrialist keeps what the factory needs for its next hour, inputs bought for a job are followed by building that job, and inputs are only suggested when the job earns at least 1.25 times the best one already in stock. Parts for a trade Hauler are set aside without holding the factory back. Orders are only suggested when they pay more than their inputs, and an industrialist's finished goods are suggested for sale at ordinary prices unless the market at HQ is already full of them.
+- **Hovering a row shows where it is.** The map rings and names the systems a Next moves row is about (both ends of a trade route, and the route between them), including market events and forecasts. A system off the map or behind a panel gets a named arrow at the edge. The camera does not move until the row is clicked. Licence rows highlight nothing.
+- **Changing it.** The Ranks tab of the Paths panel shows all four and switches. The first change is free at any time; after a change the next one waits 3 days. Ships, marks, licences and skill trees stay as they are, and no second starting fleet is given. Saves from before this have no focus: they keep the old Next moves and can pick one in Paths.
+- **Patrols and surveys move on by themselves** (`roaming.logic.ts`). A patrol flies to the next charted fight it can win within 5 jumps of where it was sent. A survey fleet flies to the next system with fresh signals within 3 jumps, never into riskier space than it was sent to.
+- **Trade routes grow with the corp.** A route loads what the bank can pay for instead of waiting for a full load. When a run between any two known markets nearby pays at least 1.5 times as much, Next moves offers to change the route, moving it to another system if needed; the change starts once the fleet is back and empty, and the new run is left alone for an hour. Suggestions for a new route search the same way, so an idle fleet may be sent to another system to load. Two routes are never offered the same lane at once.
+- **Income.** Roaming made the old bounties and research core prices worth far too much (45M and 25M mk in a simulated day), so patrols regroup 10 minutes after each fight, and bounties and research core prices were cut. Following every suggestion for a simulated day now gives a net worth of 8.7M (Mercenary), 7.1M (Explorer), 4.2M (Industrialist) and 2.4M (Trader). After 3 hours it is 335K, 657K, 311K and 160K. These come from a script, not from playing. Later numbers are in [Idleverse_PATHS_AND_CHARTERS.md](Idleverse_PATHS_AND_CHARTERS.md).
+
+**Not built yet:** choosing a home faction and a Settler path.
+
+## Licences instead of corporation skills (December 2026)
+
+Corporation skills were a timed queue in the style of EVE. They did two jobs at once, opening things and adding a few percent, and neither felt like a choice. The two jobs are now separate:
+
+- **Licences** open things. They are bought with marks and work at once. 24 licences, 43 steps.
+- **Skill trees** add power. Points come from the work itself, and a tree can never be filled.
+- **Starting bonuses** cover what the old skills quietly added in the first days, so a new corporation earns about what it did before.
+
+Pilots keep their own skills and training.
+
+Older sections of this document name corporation skills such as Trade III or Signal Scanning as requirements. Read those as the licence that opens the same thing; the table is under System 4 in [Idleverse_SYSTEM_BLUEPRINTS.md](Idleverse_SYSTEM_BLUEPRINTS.md).
+
+## Paths and region charters (December 2026)
+
+Built, first pass: five ranks in every path, up to four focuses at once, six pairs of paths that work together, and region charters as the end game. The design, the simulated pace and what to watch when playing are in [Idleverse_PATHS_AND_CHARTERS.md](Idleverse_PATHS_AND_CHARTERS.md).
+
+- It replaces two rules above: there is no 3-day wait between focus changes, and a corporation can follow more than one focus from rank 3.
+- It replaces the mission boards of Phase 5 and the specialised structures of Phase 6.
+
+## Combat, first pass (December 2026)
+
+An audit found that combat was deep in logic but could not be won: hostile groups had strength 50–500, while a ship added 0.3–5.2, so even an easy Dim space group needed about ten cruisers. None of the combat bonuses were applied either. This pass makes it a real second way to earn.
+
+- **Ratings.** Hull combat ratings are ten times larger (Frigate 15, Destroyer 30, Cruiser 52), so three frigates rate 45.
+- **Bonuses now count.**
+  - Corporation skills: Ship Handling, Gunnery and Combat Drill apply to every ship. Frigate, Destroyer and Cruiser apply to their own class only.
+  - Each pilot's own skills apply to the ship they fly.
+  - Fitted modules with a combat-rating effect apply to their ship.
+  - The fleet commander's Combat Command adds damage and tank to the whole fleet.
+  - Support ships remove 8% of each fight's hull damage, up to half.
+  - All of this is `fleetCombatBonuses` in `combat.logic.ts`.
+- **Hostiles.**
+  - Strength ranges: Dim space 25–140 and 30–160, Dark space 120–450 and 140–500.
+  - Strength leans toward the weak end of each range, so most Dim systems hold a group a small fleet can beat.
+  - Groups respawn in 45 minutes to 2 hours, down from 4 to 12 hours. Bounties were cut in the focus pass below.
+  - The group names are now original.
+- **Patrols fight fights they can win.** A patrolling fleet engages only the strongest group its rating beats by 15% (`PATROL_ENGAGE_RATIO`), which wins about 83% of the time. When nothing qualifies, it waits instead of losing. A raid still fights its chosen target whatever the odds. A lost fight means hull damage, never lost ships. Patrolling fleets repair between fights; raiding ones don't.
+- **Skills unlock orders.** Patrol needs Ship Handling II and raid needs Combat Drill I, from the corporation or from a pilot in the fleet. Before, only a pilot's skill counted, so the corporation skill unlocked nothing.
+- **Game time.** Fights, respawns and escort fights run on game time, so offline catch-up resolves them properly.
+- **Next moves.** An idle fleet that has the patrol skill and can beat a group within 5 jumps gets a "Patrol X" lead, showing the bounty, the route and the odds. Confirming it flies the fleet there with the patrol already set.
+- **Checked in game.** Three frigates with Ship Handling II and Frigate III rate 54. Next moves offered a strength-32 group three jumps away for 28.8K mk, and the fleet flew there, won and took 1% hull damage.
+
+## Trade routes under pirate pressure (December 2026)
+
+Combat earned money but nothing needed it. Now pirates threaten loaded trade runs, so a fleet built from wings, traders plus a security wing, pays for itself. This is the first use of the wing idea; mining, hauling and exploration can follow the same pattern.
+
+- **Ambushes.** Each Dim or Dark space system on a loaded leg has a 20% chance per live hostile group of an ambush, up to 60% (`systemAmbushChance`). Lit space is safe, and a group killed and waiting to respawn doesn't count. Ambushes are settled when the fleet arrives, seeded by the route and run number, so they are the same on replay and offline catch-up.
+- **What an ambush costs.** An unguarded fleet gives up a quarter of the cargo it still carries, and never fights or takes damage. The share is rounded at random, so a small load loses the same share on average. The loss counts against that run's profit, adds to the route's `pirateLossTotal`, and is shown on the route as `lastAmbush` and in the inbox ("Pirates took cargo").
+- **Security wings.** Ships in a fleet's combat wings guard it (`fleetSecurityRating`). They fight only a group they beat by the patrol margin. A win keeps the cargo, earns the bounty and loot, and drives the group off until it respawns. An outmatched wing lets the cargo go rather than fight, so it takes no damage. Combat wing ships repair as they fly.
+- **Joining as a security wing.** A combat fleet can be sent to join a trade fleet (`sendFleetToJoin`). It flies to the route's pickup system and merges into the trade fleet as a "Security Wing" once both are stopped there (`tickFleetJoins`, `mergeFleetAsWing`). Any new order for the joining fleet cancels the join.
+- **Next moves.**
+  - Trade suggestions subtract expected pirate losses from their mk/h and say so when a route crosses pirate space.
+  - A route expected to lose at least 3% of each load gets a "Guard <fleet>" lead for the idle combat fleet that cuts the most loss. The lead appears only if that fleet removes at least a quarter of the loss. It shows the saving per run and is urgent after a lost ambush.
+- **Checked in game.** A route was pointed at a Dim system with three groups, a 10% expected loss each run. Next moves offered "Guard Trade Fleet" for the three-frigate Picket Squadron, saving 10.7K mk a run. Confirming it flew the squadron to the pickup system and merged it in as a Security Wing. Later runs were ambushed by a group too strong for it: the wing held back, took no damage and lost a share of the cargo.
+- **Open.** Choosing safer but longer routes, and convoy size affecting ambush odds.
+
+## Mining under pirate pressure (December 2026)
+
+Dim and Dark space belts hold the better ore, and now the pirates there go after it. This reuses the trade pieces: one strike core (`pirateStrike` in `combat.logic.ts`) settles every fight, whether it is a trade ambush, a hauling ambush or a belt raid. The mining parts live in `piracy.logic.ts`.
+
+- **Belt raids.** Once per game hour (`MINING_RAID_INTERVAL_SECONDS`), each fleet mining outside Lit space rolls the system's ambush chance: 20% per live group, up to 60% (`tickMiningRaids`). A fleet's first hour at work is never raided.
+- **Who defends.** The fleet's combat wing ships at the belt (`beltGuardShips`) fight a group they beat by the patrol margin, which earns its bounty and loot. Unguarded or outmatched, the miners lose a quarter of the ore held at the belt, in the fleet's hold and in any hauling wing not away on a trip, and nobody takes damage.
+- **Ore hauled home.** A fleet that flies its own ore home, and a hauling wing sent to HQ, both carry a laden path. It is settled for ambushes when they reach HQ (`settleHaulAmbushes`). A self-hauling fleet is guarded by its own security wing; a hauling wing is guarded by its escort wing.
+  - Escorts used to fight the weakest group in every system they crossed, whatever the odds. That rule is gone: escorts now fight only ambushes they can win.
+  - Unescorted haulers still pick the safest route.
+- **Records.** Each fleet keeps its last raid or hauling ambush (`lastRaid`) and the total value of ore taken (`pirateLossValue`). The inbox says who raided or ambushed whom and what they took.
+- **Next moves.** A fleet mining where raids would take at least 3% of its hold an hour gets a "Guard <fleet>" offer for the idle combat fleet that gains the most. The payoff counts the ore saved, priced at half a hold, plus the bounties expected from raiders the guards can beat. Confirming sends the fleet to join as a Security Wing at the belt.
+- **Checked in game.**
+  - Mining Wing Alpha was sent to mine at Kyris III-2, a Dim system with groups of strength 27 and 112.
+  - Next moves offered "Guard Mining Wing Alpha" for a three-frigate fleet (rating 54) at about 4.5K mk/h. Confirming merged it in as a Security Wing.
+  - On the next trip home, the Shardline Smugglers ambushed the fleet. The wing won 21.6K mk and all 3,985 units of ore arrived.
+  - Thirty game hours of raids on a copy of the save: the guards drove off the weak group eight times (about 5.8K mk/h in bounties), and the strong group still took a quarter of the hold when it struck.
+- **Open.** Mining wings that stop work during a raid, guard ratings shown on the fleet card, and exploration and outposts under the same pressure.
+
+## Every skill does something (December 2026)
+
+> The corporation's half of this was replaced by licences and skill trees, see [Licences instead of corporation skills](#licences-instead-of-corporation-skills-december-2026). The pilots' half still holds.
+
+An audit found about a third of the skills had no effect: their modifiers were never read, or were read only by code the game no longer runs. Each one now changes play, or is gone. The shared helpers live in `shipSkills.ts`; `getPilotModifier` in `pilot.logic.ts` sums any modifier over a pilot's own skills.
+
+- **Mining Frigate and Mining Barge.** The corporation skill raises the yield of its hull class: mining frigates for Mining Frigate, exhumers for Mining Barge (`corpMiningClassBonus`). A pilot's class skill now counts only when that pilot flies that class, the same rule combat uses (`getPilotMiningBonus(pilot, shipClass)`). Mining Barge also enlarges the ore hold of every mining frigate and exhumer.
+- **Industrial.** Hauler holds grow with the corporation skill and the pilot's own skill (`shipCargoM3`). Haulers, and any ship in a hauling wing, travel faster between systems with corporation and pilot Industrial and the Logistics commander's haul speed (`getShipTransitWarpBonus`).
+- **Hold sizes are skill-aware everywhere.** The fleet, wing and storage capacity helpers take the corporation modifiers and pilots, so trade runs, market loads, hauling wings, Next moves and the fleet screens all use the skilled hold.
+- **Survey.** +4% ore a level from Dim and Dark space belts, stacking with the deep-core upgrade.
+- **Electronics and Deep Scanning.** Each adds to every fleet's exploration scan strength, alongside Signal Scanning.
+- **Module Tuning.** Each level raises the effect of every fitted module by 5%: mining, combat, scanning and warp (`moduleEffectScale`).
+- **Retired.** Ice Harvesting and Drone Interfacing: the game has no ice belts or mining drones. Belt Geology lost its unread "ore scan depth" effect. Loading a save drops retired skills from corporation and pilot levels and training queues.
+- **Checked in game.** The current save's Industrial I added 200 m³ to each fleet's hauling hold. The Skills screen shows Survey as "+4% ore from Dim and Dark space belts" and Electronics as "+5% scan strength", and the Mining group lists four skills.
+- **Open.** The Fleets screen does not yet break a ship's hold or yield down by source, so a player cannot see which skill paid off.
+
+## Exploration that runs itself (December 2026)
+
+Scanning revealed sites, but after that little happened. A system rolled its signals once and stayed empty after that. Looting was a manual click, and ruins paid out an item that did not exist. Hideouts and wormholes did nothing, and Next moves never suggested scanning. Research cores, the main loot, are the only input for blueprint research and the Advanced blueprints it unlocks, so exploration now feeds industry. The new logic lives in `sites.logic.ts`.
+
+- **Signals come back.** Every system rolls new signals each signal cycle (`SIGNAL_CYCLE_HOURS`, 6 hours), tracked per system in `galaxy.signalCycles` (`refreshSignals`). Revealed sites still waiting to be worked, and open wormholes, carry over into the next cycle.
+- **Scanning fleets work what they find** (`tickSiteWork`, `workSite`). Loot goes to the corporation, and the inbox says what each site gave up.
+  - Archives (need Hacking) give Electronic and Mechanical research cores. Ruins (need Archaeology) give Starship and Mechanical research cores plus salvage marks. Each skill level adds more, and riskier space pays more (`siteLoot`). The same site always gives the same loot.
+  - Ore pockets give about 15 minutes of a belt's base output, using an ore from that security tier.
+  - Hideouts are held by guardians: strength 40–110 in Dim space and 110–240 in Dark space (`siteGuardian`). A fleet fights them only when it beats them by the patrol margin, using the shared strike core, and a win pays the bounty and research cores. A fight it does not win costs hull damage and waits an hour before the next try.
+  - The manual Loot, Mine out and Clear buttons on the System map run the same code.
+- **Wormholes can be jumped** (`jumpWormhole`). A free fleet goes straight to the far side, which gets charted. Each ship uses 300 of the hole's mass, and the hole closes when there is not enough left for another ship. The site card names the destination and shows when the hole collapses.
+- **A fleet state for it.** Scanning fleets show as Exploring.
+- **Next moves.**
+  - "Explore <system>" picks the nearby system with fresh signals that gives the best expected haul for this fleet, counting a bonus for uncharted systems, and forecasts the research cores (`forecastSites`). Confirming flies the fleet there and starts scanning (`exploreSystem`).
+  - Once a fleet has worked out its system, the offer moves it on, so a scout keeps exploring with one tap per system.
+  - A fleet with a recon wing gets this offer ahead of trade runs.
+  - "Clear <site>" sends an idle fleet that beats a revealed hideout's guardians to clear it, for the bounty.
+  - The map's right-click menu offers "Explore with <fleet>" for fleets in a system and "Explore here" for the nearest free fleet.
+- **Checked in game.**
+  - A Covert Ops in a recon wing at HQ was offered "Scan Firstlamp, ~2 research cores". Confirming it revealed a ruin and worked it: 2 Starship and 1 Mechanical research cores plus 5.5K mk, with both steps in the inbox.
+  - Next moves then offered "Explore Vela Prime", 2 jumps away through Dim space. The fleet flew there, scanned, and found a hideout held by strength-62 Site Sentinels. At a rating of 12 it left the site alone and took no damage, and the card said "Needs a stronger fleet".
+  - A wormhole at Vela Prime took the fleet to Ostara B in Dark space. The system was charted, the hole dropped from 3.0kt to 2.7kt, and the fleet kept scanning on the far side.
+- **Open.**
+  - New single-ship fleets still start with a mining wing, even for a scout hull.
+  - Research cores have no market price, so they cannot be sold and do not count toward net worth.
+  - Escalations from hideouts, and relic finds that unlock unique blueprints, would give exploration a longer arc.
+
+## Play from the map (December 2026)
+
+The galaxy map was the best screen, but the panels beside it did not give enough to decide, and it was not clear how to act on a decision. Managing a fleet was buried in tabs. The design was drawn on a canvas board first ("Play from the map"), then built.
+
+- **System card.** Clicking a star opens a card that answers "what can I do here, and is it worth it?" (`selectSystemDecision`, `SystemDecisionCard`).
+  - Header: jumps and flight time from HQ, the station and its faction, and the market tier.
+  - "Do here": up to four actions, sorted by mk/h (for mining, after haul trips). Each row shows its value and the % change from what the fleet does now, a stats line (fleet · jumps · flight time · worst security), what that fleet stops doing, a "Compare with now" table, and one button that gives the order. A row never suggests a belt that would earn less after haul trips than the fleet earns now.
+  - "Market here" is a table: good, price here, price at HQ, % against HQ and units held, sorted by the size of the price gap.
+  - Locked rows say why, with a "How to get one" button that opens skills or the fleet screen.
+  - "Market here" compares each good with HQ: Cheap · buy, Pays well · sell, or About the same.
+  - Belts and Danger boxes. The map draws the trip as a dashed route.
+- **Fleet job mode.** Selecting a fleet shows a job bar (Mine, Trade, Haul home, Explore, Patrol, Move). Each button shows its best payoff or why it is locked (`selectFleetJobs`, `FleetJobMode`).
+  - Picking a job lights the stars where it can do that job, with a payoff label on each. Other stars dim, and the camera frames the fleet and its targets. A banner says what to pick, with Cancel; Escape also cancels.
+  - Hovering a target draws the route. Picking one opens a preview: stats, an amber note on what it stops, path safety, and a Start button.
+- **Mining elsewhere** is a real order now (`mineAt`). The fleet flies to the system and starts on the belt when it arrives (`arrivalTask`, `tickArrivalTasks`). Sending it anywhere else on the way drops the task.
+- **Fleet page.** The fleet's first tab is now an Overview (`FleetOverview`):
+  - a plain sentence on what the fleet is doing, a strip showing its work cycle (Mine → Hold full → Haul home → Back), and its income at HQ prices (`fleetOreIncomePerHour`);
+  - a "Give it a different job" grid that opens job mode on the map;
+  - wing cards that say what each wing is for;
+  - a suggestion to add a hauling wing, with the next real step toward one;
+  - Commander and Fighting style boxes.
+  - Disband moved to a "⋯" menu. The old orders view was removed.
+- **Fleet inspector** shows the fleet's real state (Mining, Hauling, Exploring…) and what it is doing, instead of "Holding" and "Stationary".
+- **Map clicks and search.**
+  - Charted stars win a near-miss click over uncharted ones, and a near miss on an uncharted star no longer flies the camera there.
+  - Search shows a list of matching charted systems, with security, an HQ tag and fleet counts. Enter or a click flies to the system and opens its card.
+- **Buying and freight (December 2026).** A system card's Trade tab sells every good on that market next to what HQ pays. Buying never delivers: goods wait at the station (`GoodsHere`, `BuyHere`). The tab is labelled "Buy & trade" and has three views, Buy, Your goods and Routes; the Intel tab leads there with a pinned "Buy goods here" button and a Buy button on each market row. The Buy view sorts goods into the Market's groups (`MARKET_GROUPS`: Ores, Minerals, Parts, Modules) with filter buttons pinned above the list. All shows the first few of each group plus every good that sells higher at HQ; one group shows everything in it. Clicking a good opens its price and freight details under its row. Each kind has its own starting amount and quick buttons (`BUY_AMOUNTS`: ores and minerals 1K, 10K, 50K; parts 10, 100, 1K; modules 1, 5, 10), and remembers its own amount while the view is open. The Market panel's Buy tab has the same groups plus Hulls, and lists the cheapest offer for each good until one good is picked, then the cheapest markets for it.
+  - "Your goods here" sells them on the spot or moves them to HQ or any visited station. A table compares one of the corporation's fleets with a paid courier: freight, time, trips, jumps, pirate risk and profit.
+  - Systems holding goods get a map marker, and couriers show in the activity rail.
+- **Comparison tables (December 2026).** Every job option carries rows measured against the fleet's baseline (`compareRows`, `CompareTable`): Now, This and Change, with ▲ good and ▼ bad in emerald and rose. The baseline for a fleet hauling between mining runs is the belt it returns to.
+  - Mining rows: Belt richness, Ore/h while mining, mk/h while mining, Trip to HQ, mk/h after haul trips, Trip there, Worst security. "After haul trips" counts the time a fleet without haulers stops mining to carry each hold to HQ and back, so a rich belt far from HQ can earn less than a poor belt at HQ.
+  - The job bar, map labels and fleet page cards show the sort value and its % change. The full rows show on hover and in the preview.
+  - The fleet page's hauling wing card is a table: time spent mining, average ore/h and mk/h now and with haulers, hold fill time and the mining time lost per trip (`haulerGain`).
+- **Phone.** Paused (desktop first). The phone layouts from this pass still exist but are not kept up to date.
+- **Checked in game.** In a fresh save, Arix Expanse's card offered "Mine Ferrock Belt" with Mining Wing Alpha 54s away and the warning that it stops mining Ferrock Belt at HQ (4.8 ore/s). In Mine mode, six stars lit up with ore/s labels. Start mining flew the fleet one jump, and it was mining at 8.6 ore/s on arrival. Search for "arix" listed Arix Expanse first with "1 fleet", and Enter opened its card.
+- **Open.**
+  - The Do here list is empty for a system the fleet already mines. It could show the fleet's own numbers there.
+  - Trade, explore and patrol rows have no haul or upkeep cost yet, so their mk/h is gross.
+
+## Next
+
+- Extend the hauler chain to a pilot and a first trade route, with a profit hint in place of the raw route form.
+- Starting market A→B→C: sell from day one with a broker fee, an early shortage a few jumps away, and the price moving after the player's own sale. Also a visible "+marks" moment on each manual sale, and net worth that doesn't drop while ore is in the refinery.
+- Phone pass: a home button on the map, search that flies the camera, label collision for systems, regions and belts, merged toasts, "Mine here" on fleet orders, the route preview kept in view, and the stall reason on the fleet card.
+- Open: a "surveyed" tier, where charted-only systems hide deposit richness and live stock until a visit, and whether only Lit space markets broadcast their prices.
+
+---
+
+# Initiative — Corporation Posts (Expansion)
+
+**Status:** first and second passes and Depot hops built, December 2026.
+
+## Goal
+
+Let the corporation grow across the map. It anchors posts in other systems, each of which extends its reach, deepens a market or adds production. Posts are built from refined minerals and factory parts, so mining matters through production.
+
+## Decisions
+
+- **One structure in three tiers**, built and upgraded one step at a time from the system inspector or the map's right-click menu. A fleet must be parked in the system.
+  - **Relay** (200k marks, 20 Hull Plate, 10 Sensor Cluster): when anchored, it charts every system within 10 LY, so their prices and events become visible. While it works, it forecasts market events within that reach 6 hours ahead, naming the system, even without Market Intelligence. These show under "Coming up" in Next moves as "seen by" the post.
+  - **Depot** (1M mk, 3,000 Ferrite, 1,000 Galvium, 30 Hull Plate, 10 Condenser Coil): a market the corporation can sell at from anywhere, picked with "Sell at" on the Sell tab. Local stock runs 40% deeper. Auto-sell still sells at HQ.
+  - **Outpost** (3M mk, 1 Outpost Core): +10% manufacturing speed across the corporation, and stock runs 80% deeper. The older "Anchor an Outpost Core" button still makes one directly.
+- **Post limit:** one post per level of the new **Starbase Logistics** skill (Industry, rank 3, needs Industry II and Trade II).
+- **Where posts can go:** Lit space needs 250 standing with the system's faction. Dim space and Dark space are open.
+- **Keeps NPC traders away:** once pushed out of a route, NPC traders stay away three times as long where the corporation has a working post at one end, and do not come back while it has one at both.
+- **Dark space pays for its risk:** a Dark space post sees 15 LY instead of 10, and its extra market depth is 1.5× (Depot +60%, Outpost +120%).
+- **No marks upkeep.** Raiders hit working Dark space posts about once every three days, on a fixed hourly schedule per post. Each fleet with combat rating 50+ parked at the post halves that chance. A raided post gives no effects until repaired, which costs a quarter of its tier's marks cost. It is never destroyed. Raids send an Inbox note, and Next moves offers the repair.
+- **Net worth:** each post counts for half of what its tiers cost, with goods at their base price, plus the goods in its storage at base price.
+- **Depot hops:** Depots store 60,000 m³ and Outposts 240,000 m³ for trade routes. A route whose end has one gets a switch to load from that post's storage instead of buying (or loading at HQ), or to unload into it instead of selling (or keeping at HQ). Both switches are on each route and in the New route form. Stored goods keep what they cost the corporation, so:
+  - the leg that unloads only moves stock and never pauses for loss;
+  - the leg that loads is judged against the stored cost, so it auto-pauses and leaves the goods stored while selling would lose money.
+  - A route waits while its post is damaged, its storage is empty, or full. Unloading drops what fits and waits with the rest.
+  - The inspector lists what each post stores and at what cost.
+- **Saves stay compatible:** outposts anchored before tiers existed count as full Outposts.
+- **Prestige** (not built yet): posts reset with each new galaxy; Starbase Logistics carries over.
+
+## Follow-Up Slices
+
+- Selling straight from post storage on the Sell tab.
+- Map styling per tier, and a "Posts" lens showing good places to anchor.
+- HQ moves to an Outpost.
+
+## Files Likely Affected
+
+- `src/game/systems/factions/posts.ts` (new), `posts.test.ts` (new), `src/ui/inspector/PostSection.tsx` (new), `market.logic.ts` (market depth), `manufacturing.logic.ts`, `tickRunner.ts` (raids), `notification.logic.ts`, `leads.ts`, `systemActions.ts`, `useMapOrders.ts`, `SellView.tsx`, `skills.config.ts`, `faction.types.ts`
 
 ---
 
@@ -420,7 +864,7 @@ Add a reusable reward architecture that creates stronger dopamine hits without b
 # Initiative — Layered Content Expansion
 > **Status:** Active
 > **Last updated:** March 2026
-> **Depends on:** Manufacturing queue, fleet fitting, timed fleet travel, current T1/T2 ship pipeline
+> **Depends on:** Manufacturing queue, fleet fitting, timed fleet travel, current Standard/Advanced ship pipeline
 
 ## Goal
 
@@ -428,12 +872,12 @@ Broaden the midgame industrial ladder so progression does not stall at destroyer
 
 ## Scope
 
-- Convert all current T1 modules into manufactured inventory items with starter blueprints, market pricing, and save-safe migration support.
-- Add the Ionite → Fluxite lowsec resource branch to widen midgame mineral sourcing.
+- Convert all current Standard modules into manufactured inventory items with starter blueprints, market pricing, and save-safe migration support.
+- Add the Ionite → Fluxite Dim space resource branch to widen midgame mineral sourcing.
 - Add shared Tier 3 industrial parts: Armor Honeycomb, Reactor Lattice, and Targeting Bus.
-- Add the first cruiser-support module family via Tracking Computer I/II.
+- Add the first cruiser-support module family via Fire Control/II.
 - Add the first cruiser-class hull and its manufacturing recipe.
-- Explicitly out of scope: T2 cruisers, faction cruiser variants, exploration-loot content chains, and a full second module balance pass.
+- Explicitly out of scope: Advanced cruisers, faction cruiser variants, exploration-loot content chains, and a full second module balance pass.
 
 ## Implementation Outline
 
@@ -444,7 +888,7 @@ Broaden the midgame industrial ladder so progression does not stall at destroyer
 ## Risks / Open Questions
 
 - Market, dev, and utility surfaces must read canonical registry exports rather than stale hardcoded item lists or future content waves will drift again.
-- Module recipes are now broad, but a later pass should decide which modules deserve skill gating or T2 upgrade paths.
+- Module recipes are now broad, but a later pass should decide which modules deserve skill gating or Advanced upgrade paths.
 - Cruiser content currently lands as a single broad combat hull; specialized cruiser branches remain a follow-up wave.
 
 ## Files Likely Affected
@@ -475,22 +919,22 @@ Refresh the manufacturing panel with the same higher-effort treatment as the rep
 ## Scope
 
 - Keep the existing `jobs` and `blueprints` tabs for now.
-- Make the `jobs` view operationally complete by surfacing production queue state, research/copy activity, and T2 BPC readiness in one place.
+- Make the `jobs` view operationally complete by surfacing production queue state, research/copy activity, and Advanced blueprint copies readiness in one place.
 - Tighten queued-job presentation into expandable compact rows with stronger hierarchy and better ETA surfacing.
-- Make T2 recipe blockers visible before queue attempts.
+- Make Advanced recipe blockers visible before queue attempts.
 - Explicitly out of scope: manufacturing logic changes, blueprint system redesign, or fully merging both tabs into one monolithic panel.
 
 ## Implementation Outline
 
 1. Add a compact manufacturing command header with queue load, lab load, speed grade, and a subtle activity indicator.
-2. Integrate research/copy telemetry and T2 readiness into the jobs view so common production work no longer requires constant tab switching.
+2. Integrate research/copy telemetry and Advanced readiness into the jobs view so common production work no longer requires constant tab switching.
 3. Replace flat queued-job rows with expandable dense operational rows and tighten recipe cards for faster scanning.
 
 ## Risks / Open Questions
 
 - The jobs view can become noisy if research/copy telemetry is surfaced too aggressively; density has to stay scan-friendly.
 - Keeping tabs while reducing fragmentation is lower risk, but a future pass may still want a single-scroll manufacturing surface.
-- The current panel already has strong T2 mechanics; the main risk is UX regression from over-condensing controls.
+- The current panel already has strong Advanced mechanics; the main risk is UX regression from over-condensing controls.
 - The new themed icon pass should replace player-facing emoji consistently across nav, headers, alerts, and status chips so the UI does not end up with two conflicting visual languages.
 
 ## Files Likely Affected
@@ -551,7 +995,7 @@ Tighten the Overview operations mode so it behaves like a real command deck: den
 
 ## Scope
 
-- Add a compact operations command deck that summarizes corp training, industry, refinery load, and fleet tempo.
+- Add a compact operations command deck that summarizes corporation training, industry, refinery load, and fleet tempo.
 - Upgrade the overview manufacturing card so it carries the denser industrial language used in the full manufacturing panel.
 - Keep the overview read-only and drill-down oriented; no queue-management controls are added here.
 - Explicitly out of scope: rewriting the full overview layout or moving system-panel controls into the dashboard.
@@ -588,7 +1032,7 @@ Turn the Market into a living economic operations surface instead of a flat sell
 ## Scope
 
 - Add galaxy-aware buy browsing for visible systems with compact filters for resource, region, faction, security posture, and route preference.
-- Add immediate remote purchasing with delivery-service tax that varies with route distance and danger.
+- Add remote purchasing. (First built with instant delivery and a delivery tax; since December 2026 goods wait at the station for a fleet, or an optional paid courier.)
 - Make manual selling and market analytics feel local and alive by grounding them in per-system prices instead of static-only presentation.
 - Rebuild the Listings tab into a compact command deck that supports both selling and buying without losing dense telemetry.
 - Rework route analytics and creation flow so they share the same vocabulary as the living market: spread, route friction, realized profit, and safety posture.
@@ -740,7 +1184,7 @@ Replace the old orrery presentation with a more spatial, camera-driven system vi
 - Stabilized celestial placement in the System view so hovered and selected bodies do not keep drifting under the camera while the player is inspecting them.
 - Added tactical mining-link overlays in the System view so fleets in-system show explicit connectors to the belts they are actively mining, making remote extraction assignments legible at a glance.
 - Upgraded those mining-link overlays so each connector is now wing-colored and carries animated activity pulses, letting the scene communicate both which wing owns a belt assignment and that the extraction lane is live.
-- Corrected mining-link targeting so ship `assignedBeltId` resource assignments resolve onto the rendered asteroid-belt body in-system, which keeps starter-state and legacy mining overlays visible in New Aether as well as in later wing-driven setups.
+- Corrected mining-link targeting so ship `assignedBeltId` resource assignments resolve onto the rendered asteroid-belt body in-system, which keeps starter-state and legacy mining overlays visible in Firstlamp as well as in later wing-driven setups.
 - Corrected mining-link belt anchoring so connectors resolve to the nearest visible point on the belt ring instead of the ring centroid, preventing links from visually pointing at the central star.
 - Replaced that camera-dependent contact point with a deterministic world-space belt anchor per mining lane so each connector keeps pointing at the same belt location while the player pans or rotates the scene.
 - Updated local fleet markers in the System view so they use the Fleet panel's rotating palette instead of a generic cyan/teal treatment, keeping fleet identity consistent between command surfaces.
@@ -888,26 +1332,26 @@ Use the newly widened panel real estate in Market and Reprocessing for actual de
 | Mining (ore belts, pools, auto-haul) | ✅ Complete | 10 belts, security-gated, pool depletion |
 | Reprocessing (ore → minerals, auto-queue) | ✅ Complete | Efficiency skill-scaled |
 | Manufacturing (recipe queue, components, modules, ships) | ✅ Complete | Speed skill-scaled; craftable module inventory and cruiser-tier production now live |
-| Skills (35 skills, prerequisites, training queue) | ✅ Complete | Full prerequisite chains; Navigation now adds corp and pilot warp-speed progression |
+| Skills (35 skills, prerequisites, training queue) | ✅ Complete | Full prerequisite chains; Navigation now adds corporation and pilot warp-speed progression |
 | Market (NPC sell, auto-sell, lifetime tracking) | ✅ Complete | Prices static — dynamic pricing in Phase 1 |
 | Galaxy (400 systems, procedural, jump lanes) | ✅ Complete | BFS + Dijkstra routing |
-| Fleet movement (player fleets, orders, warp) | ✅ Complete | Timed warp-leg advancement with fleet/wing ETA + progress; travel speed now composes corp skill, pilot skill, hull, module, and commander bonuses |
+| Fleet movement (player fleets, orders, warp) | ✅ Complete | Timed warp-leg advancement with fleet/wing ETA + progress; travel speed now composes corporation skill, pilot skill, hull, module, and commander bonuses |
 | Fleet ship roles & doctrines | ✅ Complete | ShipRole, FleetDoctrine, FleetPanel Fleets tab, StarMapPanel Intel\|Route |
 | Fleet combat | ✅ Complete | NPC groups, patrol/raid orders, hull damage, bounty/loot, combat log |
-| Blueprint research & T2 manufacturing | ✅ Complete | Phase 3 shipped — research queue, BPC copies, T2 recipes |
-| Exploration & anomalies | ✅ Complete | Phase 4 shipped — anomaly scanning, discovery feed, Astrometrics/Archaeology/Hacking skills |
+| Blueprint research & Advanced manufacturing | ✅ Complete | Phase 3 shipped — research queue, BPC copies, Advanced recipes |
+| Exploration & anomalies | ✅ Complete | Phase 4 shipped — anomaly scanning, discovery feed, Signal Scanning/Archaeology/Hacking skills |
 | UI Overhaul — navigation, tooltips, data density | ✅ Complete | GameTooltip + NavTag + useUiStore + DevPanel overhaul + 8-panel renovation (Stream D); March 2026 follow-up adds Overview progression shell, richer lock previews, and first-pass procedural audio cues |
-| Fleet-centric remodel — cargo hold + auto-haul (FC-1b/c/d/e) | ✅ Complete | oreDeltas wired to fleet cargoHold; auto-haul to Corp HQ; HQ dump on arrival |
-| Corp identity migration (FC-1G partial) | ✅ Complete | state.pilot → state.corp; OverviewPanel → corp command center (CorpCard + CorpHQCard) |
-| Fleet-centric foundation (FC-1: cargo holds, auto-haul, corp identity, richness wiring) | ✅ Complete | All FC-1 steps shipped |
+| Fleet-centric remodel — cargo hold + auto-haul (FC-1b/c/d/e) | ✅ Complete | oreDeltas wired to fleet cargoHold; auto-haul to HQ; HQ dump on arrival |
+| Corporation identity migration (FC-1G partial) | ✅ Complete | state.pilot → state.corporation; OverviewPanel → corporation command center (CorpCard + CorpHQCard) |
+| Fleet-centric foundation (FC-1: cargo holds, auto-haul, corporation identity, richness wiring) | ✅ Complete | All FC-1 steps shipped |
 | **Fleet commander skills** | **✅ FC-2 COMPLETE** | **Designate pilot as commander; command skill trees; fleet-wide bonuses** |
 | **Fleet wings (hauling + escort)** | **⚡ FC-3 ACTIVE** | **Core wing model and escort-aware haul routing shipped; detached combat-response follow-ons remain** |
-| **Corp HQ — station registration & POS** | **⚡ FC-4 ACTIVE** | **Station registration, HQ reassignment, industrial HQ gating, faction HQ passive bonuses, and POS core deployment shipped; outpost upgrades and station-specific follow-ons still pending** |
+| **HQ — station registration & POS** | **⚡ FC-4 ACTIVE** | **Station registration, HQ reassignment, industrial HQ gating, faction HQ passive bonuses, and Outpost Core deployment shipped; outpost upgrades and station-specific follow-ons still pending** |
 | **On-site fleet reprocessing** | **🟠 FC-5 QUEUED** | **Post-FC-4 industrial operations layer; ore refinery module and industrial hulls** |
 | **Dynamic mining threats & fleet defense** | **🟠 FC-6 QUEUED** | **Post-FC-3/FC-4 threat layer; mining pressure, combat response, and fleet reputation** |
-| Factions & missions | ⬜ Phase 5 | Reputation tracking exists; station consequences, services, and mission content are still unimplemented |
+| Factions & missions | 🟠 Phase 5 | Reputation tracking and contracts exist (see Paths and region charters); station consequences and services are still unimplemented |
 | Dynamic economy & trade routes | ✅ Complete | Phase 1 shipped — dynamic prices + trade route automation |
-| Structures & player outposts | ⬜ Phase 6 | Type stub exists |
+| Structures & player outposts | ✅ First pass | Posts in three tiers, raids and repairs, and region charters held by an Outpost |
 | Prestige / New Game+ | ⬜ Phase 7 | Planned |
 
 ---
@@ -918,7 +1362,7 @@ Use the newly widened panel real estate in Market and Reprocessing for actual de
 |---|---|---|
 | **Now** | **FC-3 follow-ons** | Core wings and escort-aware haul routing are live, but detached combat-response behaviors still need to land on top of the shipped wing model. |
 | **Now** | **FC-4 completion** | Station registration, HQ gating, and first-pass POS deployment are live; the remaining FC-4 work is outpost upgrades and station-specific follow-ons. |
-| **After FC-4** | **FC-5 On-site Reprocessing** | Deep-space refining makes the most sense once HQ registration and corp infrastructure rules are established. |
+| **After FC-4** | **FC-5 On-site Reprocessing** | Deep-space refining makes the most sense once HQ registration and corporation infrastructure rules are established. |
 | **After FC-3 + FC-4** | **FC-6 Mining Threats** | Threat escalation is strongest once fleets can defend themselves with wings and once faction-controlled territory has real consequences. |
 | **Broader expansion** | **Phase 5 Factions, Stations & Mission Boards** | Builds on the FC-4 reputation-gating slice and expands it into station services, mission boards, and faction-hostility consequences. |
 
@@ -954,9 +1398,9 @@ This is the intended near-term ship order: finish FC-3 follow-ons, complete the 
 
 ## What Was Built
 
-- NPC groups spawned deterministically per system (lowsec 1–3, nullsec 2–5 groups)
-- Patrol order: fleet continuously engages weakest alive NPC group (requires Spaceship Command II)
-- Raid order: single engagement with specific target (requires Military Operations I)
+- NPC groups spawned deterministically per system (Dim space 1–3, Dark space 2–5 groups)
+- Patrol order: fleet continuously engages weakest alive NPC group (requires Ship Handling II)
+- Raid order: single engagement with specific target (requires Combat Drill I)
 - Combat resolution using `powerRatio × variance × doctrine/role multipliers`
 - Hull damage system: `ShipInstance.hullDamage` (0–100%); ships offline above 80%
 - Passive idle repair: ~1.5% hull/min while idle and not in combat fleet
@@ -1133,7 +1577,7 @@ buy-here/sell-there ratio for the selected destination system (only if ratio > 1
 
 ---
 
-# ✅ COMPLETED — Phase 3 — Blueprint Research & T2 Manufacturing
+# ✅ COMPLETED — Phase 3 — Blueprint Research & Advanced Manufacturing
 
 > **Status:** ✅ Shipped — July 2025
 > **Files changed:** `src/types/game.types.ts`, `src/game/resources/resourceRegistry.ts`, `src/game/systems/manufacturing/manufacturing.config.ts`, `src/game/systems/manufacturing/manufacturing.logic.ts`, `src/stores/initialState.ts`, `src/game/core/tickRunner.ts`, `src/stores/gameStore.ts`, `src/ui/panels/ManufacturingPanel.tsx`
@@ -1141,18 +1585,18 @@ buy-here/sell-there ratio for the selected destination system (only if ratio > 1
 ## What Was Built
 
 - `Blueprint` type: id, itemId, tier (1|2), type ('original'|'copy'), researchLevel 0–10, copiesRemaining, isLocked
-- 12 T1 BPOs in initial state (one per existing recipe) at researchLevel 0
-- **Research queue**: up to 3 concurrent slots (+1 at Science L3, +1 at Science L5); each level costs 1 datacore; time formula `300 × 1.5^currentLevel`; at level 5 the corresponding T2 BPO is auto-unlocked
+- 12 Standard BPOs in initial state (one per existing recipe) at researchLevel 0
+- **Research queue**: up to 3 concurrent slots (+1 at Science L3, +1 at Science L5); each level costs 1 research core; time formula `300 × 1.5^currentLevel`; at level 5 the corresponding Advanced BPO is auto-unlocked
 - **Copy system**: BPC with 1–10 runs chosen at copy time; copy time `300 × 0.5 × runs`; BPC consumed one-per-job on manufacturing completion
-- **3 T2 component recipes**: Advanced Hull Plate, Advanced Thruster Node, Advanced Condenser Coil (require morphite/zydrine + T1 components + T2 BPC)
-- **3 T2 ship recipes**: Assault Frigate, Covert Ops, Command Destroyer (require T2 components + T2 BPC)
-- **3 datacore resources**: datacore-mechanical (lowsec loot), datacore-electronic (nullsec loot), datacore-starship (faction loot)
-- **2 advanced minerals**: morphite and zydrine (nullsec-only, required for T2 manufacturing)
-- **ManufacturingPanel** rewritten with Jobs tab (existing queue with T2 BPC info) and Blueprints tab (library, research slots, active research/copy jobs)
+- **3 Advanced component recipes**: Advanced Hull Plate, Advanced Thruster Node, Advanced Condenser Coil (require shiftglass/greenglass + Standard components + Advanced blueprint copies)
+- **3 Advanced ship recipes**: Assault Frigate, Covert Ops, Command Destroyer (require Advanced components + Advanced blueprint copies)
+- **3 research core resources**: research core-mechanical (Dim space loot), research core-electronic (Dark space loot), research core-starship (faction loot)
+- **2 advanced minerals**: shiftglass and greenglass (Dark space-only, required for Advanced manufacturing)
+- **ManufacturingPanel** rewritten with Jobs tab (existing queue with Advanced blueprint copies info) and Blueprints tab (library, research slots, active research/copy jobs)
 
 ## Goal
 
-Research converts combat loot (datacores) + time + Science skills into T2 blueprints. T2 ships
+Research converts combat loot (research cores) + time + Science skills into Advanced blueprints. Advanced ships
 and modules are 40–60% stronger per stat — creating the mid-game production loop:
 fight → research → upgrade → fight harder.
 
@@ -1164,30 +1608,30 @@ Blueprint {
   itemId              // links to manufacturing recipe
   tier: 1 | 2
   type: 'original' | 'copy'
-  researchLevel: 0–10  // originals only; level 5 unlocks T2 equivalent
+  researchLevel: 0–10  // originals only; level 5 unlocks Advanced equivalent
   copiesRemaining: number | null  // null = unlimited (originals)
   isLocked: boolean   // true while being researched or copied
 }
 ```
 
-All players start with T1 BPOs for every current recipe at `researchLevel 0`.
+All players start with Standard BPOs for every current recipe at `researchLevel 0`.
 
-## Datacores
+## Research cores
 
 New resources bridging combat and manufacturing:
 
-| Datacore | Source | Used For |
+| Research core | Source | Used For |
 |---|---|---|
-| Mechanical Engineering Core | Lowsec pirate loot | Industrial ship research |
-| Electronic Systems Core | Nullsec pirate loot | Electronic module research |
-| Starship Engineering Core | Faction raid loot | Advanced hull research |
+| Machine Core | Dim space pirate loot | Industrial ship research |
+| Signal Core | Dark space pirate loot | Electronic module research |
+| Hull Core | Faction raid loot | Advanced hull research |
 
 ## Research Queue
 
 - Default: 3 concurrent research slots; +1 at Science L3; +1 at Science L5
 - Progress per tick: `baseResearchRate × (1 + scienceSkillBonus)`
 - Time per level: `baseTime × 1.5^researchLevel` (each new level takes 50% longer than the previous)
-- At `researchLevel 5` on a T1 BPO → corresponding T2 BPO unlocked
+- At `researchLevel 5` on a Standard BPO → corresponding Advanced BPO unlocked
 
 ## Blueprint Copy System
 
@@ -1196,14 +1640,14 @@ New resources bridging combat and manufacturing:
 - BPCs consumed one-per-job on manufacturing completion
 - BPCs enable parallel factory runs without risking the original BPO
 
-## T2 Manufacturing
+## Advanced Manufacturing
 
-T2 recipes require:
-- T1 equivalent components (from T1 manufacturing)
-- Advanced minerals: Morphite, Zydrine (nullsec belts only)
-- A T2 BPC (consumed on completion)
+Advanced recipes require:
+- Standard equivalent components (from Standard manufacturing)
+- Advanced minerals: Shiftglass, Greenglass (Dark space belts only)
+- A Advanced blueprint copies (consumed on completion)
 
-**Unlock:** Research queue requires Science L1 (currently stub). T2 BPC usage requires
+**Unlock:** Research queue requires Science L1 (currently stub). Advanced blueprint copies usage requires
 Advanced Industry L1 (new sub-skill under Industry category).
 
 ## New Data
@@ -1211,11 +1655,11 @@ Advanced Industry L1 (new sub-skill under Industry category).
 - `manufacturing.blueprints: Blueprint[]`
 - `manufacturing.researchJobs: ResearchJob[]`
 - `manufacturing.copyJobs: CopyJob[]`
-- New resources: Mechanical Engineering Core, Electronic Systems Core, Starship Engineering Core, Morphite, Zydrine
+- New resources: Machine Core, Signal Core, Hull Core, Shiftglass, Greenglass
 
 ## UI Changes
 
-- **ManufacturingPanel — Blueprints tab** — BPO/BPC library cards, Research button, Copy button, research/copy progress bars, T2 lock state
+- **ManufacturingPanel — Blueprints tab** — BPO/BPC library cards, Research button, Copy button, research/copy progress bars, Advanced lock state
 - **ManufacturingPanel — Jobs tab** — job cards show "using BPC: [name] (X runs left)"
 - **SkillsPanel** — Science skill milestones at L3 and L5 labeled "unlocks research slot"
 
@@ -1236,10 +1680,10 @@ Advanced Industry L1 (new sub-skill under Industry category).
 
 - **5 anomaly types:** `ore-pocket`, `data-site`, `relic-site`, `combat-site`, `wormhole`
 - **Deterministic generation:** `generateAnomalies(systemId, security, daySeed, allSystemIds, nowMs)` — seeded LCG + FNV hash ensures consistent daily anomaly pools per system
-- **Scan mechanics:** Per-tick progress = `fleetScanStrength / signatureRadius`; fleet revealed at 100%
+- **Scan mechanics:** Percent per second = `fleetScanStrength × signatureRadius / 1000`; a signal is revealed at 100%
 - **Fleet scanning toggle:** Fleets can set `isScanning: true`; scanning tick runs in step 8c of tickRunner
-- **3 new skills:** Astrometrics (scan-speed +10%/level), Archaeology (loot relic sites), Hacking (loot data sites)
-- **3 T2 hulls:** `assault-frigate` (baseSensor 8), `covert-ops` (baseSensor 15), `command-destroyer` (baseSensor 7)
+- **3 new skills:** Signal Scanning (scan-speed +10%/level), Archaeology (loot ruins), Hacking (loot archives)
+- **3 Advanced hulls:** `assault-frigate` (baseSensor 8), `covert-ops` (baseSensor 15), `command-destroyer` (baseSensor 7)
 - **New module:** `scan-pinpointing-i` (+20% scan-strength, mid-slot)
 - **Store actions:** `setFleetScanning`, `lootSite`, `activateOrePocket`
 - **UI — SystemPanel Anomalies tab:** Scan progress bars, revealed anomaly cards, action buttons, fleet scanner toggle
@@ -1259,7 +1703,7 @@ connections that reshape travel paths for hours.
 | Type | Description | Reward |
 |---|---|---|
 | `ore-pocket` | Dense hidden asteroid cluster | Bonus mining yield stream for 2–6 hours |
-| `data-site` | Derelict data node | Datacores, skillbooks, schematics |
+| `data-site` | Derelict data node | Research cores, skillbooks, schematics |
 | `relic-site` | Ancient structure | Exotic minerals, salvage components |
 | `combat-site` | Hidden pirate base | NPC encounter + enhanced loot table |
 | `wormhole` | Unstable spatial rift | Temporary galaxy map jump edge (12–48h, mass-limited) |
@@ -1270,9 +1714,9 @@ Anomalies spawn lazily on first warp-to-system, seeded from `systemId + day`:
 
 | Security | Count | Quality Bias |
 |---|---|---|
-| Highsec | 0–2 | data-site, ore-pocket |
-| Lowsec | 1–3 | combat-site, relic-site |
-| Nullsec | 2–4 | wormhole, combat-site, advanced loot |
+| Lit space | 0–2 | data-site, ore-pocket |
+| Dim space | 1–3 | combat-site, relic-site |
+| Dark space | 2–4 | wormhole, combat-site, advanced loot |
 
 Anomalies in visited systems re-roll daily while a fleet has a scan order active there.
 
@@ -1281,23 +1725,23 @@ Anomalies in visited systems re-roll daily while a fleet has a scan order active
 Fleet order: `scan` — fleet stays in system advancing scan progress each tick:
 
 ```
-progressPerTick = Σ (ship.sensorStrength × scannerModuleBonus) / anomaly.signatureRadius
+percentPerSecond = Σ (ship.sensorStrength × (1 + scannerModuleBonus)) × anomaly.signatureRadius / 1000
 ```
 
 Each anomaly has a `signatureRadius` (harder = smaller = longer to scan). At 100% → revealed.
 
 Scan strength improved by:
-- **Astrometrics** skill: +10% per level (up to +50% at L5)
+- **Signal Scanning** skill: +10% per level (up to +50% at L5)
 - Scan Pinpointing module
 - Exploration-class frigate hull (higher base `sensorStrength`)
 
-**Unlock:** `scan` order requires Astrometrics L1 (new Science sub-skill).
+**Unlock:** `scan` order requires Signal Scanning L1 (new Science sub-skill).
 
 ## Anomaly Interactions
 
 - `mine-anomaly(id)` — ore pocket: higher yield than standard belts for duration
 - `loot-site(id)` — data/relic: fleet loots over 1–3 ticks; items added to cargo
-- `engage-site(id)` — combat site: triggers combat resolution (Phase 2 mechanics)
+- `engage-site(id)` — hideout: triggers combat resolution (Phase 2 mechanics)
 - Wormholes become traversable jump edges on the galaxy map canvas
 
 ## Wormhole Rules
@@ -1306,13 +1750,13 @@ Scan strength improved by:
 - `maxMass` — each ship transit consumes mass; collapses when depleted or timer expires
 - Mass remaining + expiry shown in system Intel panel
 
-**Unlock:** Data/relic site interaction requires Archaeology L1 and Hacking L1 (new skills).
+**Unlock:** Data/ruin interaction requires Archaeology L1 and Hacking L1 (new skills).
 
 ## New Data
 
 - `galaxy.anomalies: Record<systemId, Anomaly[]>`
 - `galaxy.wormholes: WormholeEdge[]`
-- New skills: Astrometrics, Archaeology, Hacking
+- New skills: Signal Scanning, Archaeology, Hacking
 
 ## UI Changes
 
@@ -1419,10 +1863,10 @@ All 8 targeted panels renovated with NavTag entity links, data density additions
 
 | Panel | Key Data Additions | Notable NavTags |
 |---|---|---|
-| OverviewPanel | FleetStatusRow card, ResourceIncomeCard, belt depletion ETA, MFG ISK/hr | pilot→Fleet, skill→Skills, system→System |
+| OverviewPanel | FleetStatusRow card, ResourceIncomeCard, belt depletion ETA, MFG marks/hr | pilot→Fleet, skill→Skills, system→System |
 | FleetPanel | Combat readiness %, hull bars (B2), training focus (B3), fitting grid (B4), group orders (B5), pilot rename+queue (B6), refresh offers (B8), doctrine compliance bar | pilot→Skills, hull→hull-stats tooltip, doctrine→requirements tooltip |
 | MiningPanel | Belt depletion ETA, efficiency %, 20-tick CSS sparkline, ship-to-belt assignment | skills→Skills, fleet→Fleet |
-| ManufacturingPanel | Queue utilization bar, material grid, ISK/margin, bottleneck indicator, ↑ button (B1) | ship→Fleet, minerals→Mining, bottleneck→Market |
+| ManufacturingPanel | Queue utilization bar, material grid, marks/margin, bottleneck indicator, ↑ button (B1) | ship→Fleet, minerals→Mining, bottleneck→Market |
 | ReprocessingPanel | Efficiency grade badge (S/A/B/C), output yield table, throughput/hr | skills→Skills |
 | MarketPanel | Trade volume, trend arrows ↑↓, inflow/outflow row, margin % | — |
 | SkillsPanel | Queue total ETA, affects-system NavTags, next-level preview, category pill row | systems→panels |
@@ -1480,23 +1924,23 @@ All 8 targeted panels renovated with NavTag entity links, data density additions
 | **FC-1a** — Remove `currentSystemId` mining gate | ✅ Shipped | `getBeltRichnessForSystem(galaxy, beltId, systemId)` pure fn added; legacy `tickMining` mine-loop removed; belt pool depletion now driven by fleet ships |
 | **FC-1b** — Wire fleet `oreDeltas` to `cargoHold` | ✅ Shipped | `tickRunner` applies `oreDeltas` to each fleet's `cargoHold` each tick, capped by cargo capacity |
 | **FC-1c** — Fleet cargo hold model | ✅ Shipped | `PlayerFleet.cargoHold: Record<string, number>` added; `computeFleetCargoCapacity()` in `fleet.logic.ts` |
-| **FC-1d** — Corp HQ concept | ✅ Shipped | `FactionsState.homeStationId / homeStationSystemId / registeredStations`; `setHomeStation` store action; pre-seeded with `homeStationId: 'station-home'`, `homeStationSystemId: 'home'` in `initialState.ts` |
+| **FC-1d** — HQ concept | ✅ Shipped | `FactionsState.homeStationId / homeStationSystemId / registeredStations`; `setHomeStation` store action; pre-seeded with `homeStationId: 'station-home'`, `homeStationSystemId: 'home'` in `initialState.ts` |
 | **FC-1e** — Fleet auto-haul to HQ | ✅ Shipped | Full round-trip loop: fleet at HQ dumps immediately inline; fleet away stamps `miningOriginSystemId`, dispatches haul trip; on HQ arrival a timed offload window begins before cargo transfer and return dispatch; on return `activity: 'mining'` restored per ship and `miningOriginSystemId` cleared; FleetPanel "Haul to HQ" button + fill bar |
 | **FC-1f** — Clean remaining UI gates | ✅ Shipped | MiningPanel fully fleet-centric; `getCurrentSystemBeltIds` removed; `ORE_BELTS` richness wired into fleet mining yield |
-| **FC-1G** — Corp identity (state.pilot → state.corp) | ✅ Shipped | `state.corp: CorpState` replaces deprecated `state.pilot`; save migration included; OverviewPanel → CorpCard + CorpHQCard |
+| **FC-1G** — Corporation identity (state.pilot → state.corporation) | ✅ Shipped | `state.corp: CorpState` replaces deprecated `state.pilot`; save migration included; OverviewPanel → CorpCard + CorpHQCard |
 | **FC-1H** — Belt skill gates | ✅ Shipped | `ORE_BELTS[beltId].requiredSkill` checked in `setShipActivity()`; `SystemPanel` shows locked belt cards with 🔒 tooltip and live fleet-assignment status for unlocked belts; dead `unlocks` arrays removed from `skills.config.ts` |
 
 ## Key Architecture Changes
 
 - `tickMining()` now only handles **belt pool respawn timers** — the mine-loop that wrote to `oreHold` is removed
-- Fleet ore production flows entirely through `fleet.tick.ts` → `oreDeltas` → `fleet.cargoHold` → Corp HQ dump
+- Fleet ore production flows entirely through `fleet.tick.ts` → `oreDeltas` → `fleet.cargoHold` → HQ dump
 - Belt pool depletion is now driven by `fleetResult.beltPoolDeltas` in `tickRunner` step 8; depleted belts unassign mining ships automatically
 - `getBeltRichnessForSystem(galaxy, beltId, systemId)` is a new pure function; all fleet mining applies system richness multipliers correctly
 - Deep-ore yield bonus (`deep-ore-yield` modifier) now correctly applied in fleet mining
 - `getCurrentSystemBeltIds` removed; `SystemPanel` uses `getBeltsForSystem(system.id, galaxy.seed)`
 - **Auto-haul is two-branch**: fleet already at HQ with no active haul-return context → ore dumped inline immediately (no haul trip); fleet away from HQ → `miningOriginSystemId` stamped on `PlayerFleet`, haul trip dispatched; any fleet that returns to HQ with `miningOriginSystemId` set must enter `Cargo Transfer` before cargo is deposited and the return leg is issued.
 - **HQ cargo transfer now takes time**: haul trips that arrive from another system stamp an HQ transfer timer first, stay parked at HQ in `Cargo Transfer`, drain cargo continuously during that window, then dispatch the return leg only after the transfer completes.
-- **Cargo transfer speed is upgradeable**: the HQ transfer phase now scales with corp Industrial training, Logistics Command bonuses, and the hauling profile of the ships performing the transfer.
+- **Cargo transfer speed is upgradeable**: the HQ transfer phase now scales with corporation Industrial training, Logistics Command bonuses, and the hauling profile of the ships performing the transfer.
 - **Re-mining round-trip**: after offloading at HQ, fleet auto-dispatches back to `miningOriginSystemId`; on arrival, ships only resume `activity: 'mining'` if that belt exists in the destination system, and stale HQ fleets with remote belt assignments now self-heal only from authoritative transit state rather than belt-template guesses.
 - Belt skill gates: `ORE_BELTS[beltId].requiredSkill` checked in `setShipActivity()`; `SystemPanel` renders locked belt cards with a 🔒 disabled button and `GameTooltip` showing the required skill name and level, while unlocked belts now show actual fleet assignment status instead of the old `mining.targets` toggle state
 
@@ -1509,7 +1953,7 @@ All 8 targeted panels renovated with NavTag entity links, data density additions
 ## What Was Built
 
 - Any pilot in a fleet can be designated **Fleet Commander** via a new UI section in FleetPanel above the Doctrine selector.
-- Commanders have a separate `commandSkills: CommanderSkillState` queue trained independently of corp skills.
+- Commanders have a separate `commandSkills: CommanderSkillState` queue trained independently of corporation skills.
 - Five command skill trees (5 levels each): `mining-command` (+4%/lvl yield), `combat-command` (+5%/lvl DPS +3%/lvl tank), `logistics-command` (+8%/lvl cargo, −5%/lvl haul, +2%/lvl warp), `industrial-command` (+6%/lvl on-site refining), `recon-command` (+10%/lvl scan −8%/lvl sig).
 - Training times: 2h / 4h / 8h / 16h / 48h per level. Active fleets train 1.5× faster.
 - Commander mining bonus wired directly into `fleet.tick.ts` yield per ship.
@@ -1529,7 +1973,7 @@ All 8 targeted panels renovated with NavTag entity links, data density additions
 
 ## Goal
 
-Sub-divide a fleet into **Wings** — logical groups of ships with defined roles (mining, hauling, combat/escort, recon, industrial). A hauling wing attached to a mining wing automatically routes to Corp HQ when cargo is full, optionally with a combat escort wing traveling alongside.
+Sub-divide a fleet into **Wings** — logical groups of ships with defined roles (mining, hauling, combat/escort, recon, industrial). A hauling wing attached to a mining wing automatically routes to HQ when cargo is full, optionally with a combat escort wing traveling alongside.
 
 ## Data Model
 
@@ -1631,44 +2075,44 @@ New file: `src/game/systems/fleet/wings.logic.ts`
 
 ---
 
-# ⚡ FC-4 — Corp HQ: Station Registration & Player-Owned Structures
+# ⚡ FC-4 — HQ: Station Registration & Player-Owned Structures
 
 > **Status:** In progress — station registration and HQ gating shipped March 2026; POS path still pending.
-> **Priority:** Highest — active gating milestone for corp operations, industrial rules, and faction-station access.
+> **Priority:** Highest — active gating milestone for corporation operations, industrial rules, and faction-station access.
 > **Depends on:** FC-1 (homeStationId model), existing faction reputation tracking from `FactionsState` for station-registration requirements.
 
 ## Goal
 
-Two flavors of Corp HQ:
-1. **Register with a faction station** — pay credits + meet rep threshold → access corp facilities at that station.
-2. **Build a POS (Player-Owned Station)** — manufacture a `pos-core` and deploy it in any system → full corp HQ with upgradeable tiers.
+Two flavors of HQ:
+1. **Register with a faction station** — pay credits + meet rep threshold → access corporation facilities at that station.
+2. **Build a POS (Player-Owned Station)** — manufacture a `pos-core` and deploy it in any system → full HQ with upgradeable tiers.
 
 Manufacturing and reprocessing gain a soft warning (then hard gate in this phase) when no HQ is set.
 
 ## Registered Faction Stations
 
 - `src/game/systems/factions/station.gen.ts`: Stations now expose deterministic `registrationCost` and `registrationRepRequired` values by faction.
-- `src/stores/gameStore.ts`: `registerWithStation(stationId)` now requires docking, checks standing and credits, adds the station to `registeredStations`, and sets it as the active Corp HQ.
+- `src/stores/gameStore.ts`: `registerWithStation(stationId)` now requires docking, checks standing and credits, adds the station to `registeredStations`, and sets it as the active HQ.
 - Each faction station provides a unique passive bonus:
 
 | Faction | Station Bonus |
 |---|---|
-| Concordat | +10% manufacturing speed |
+| Authority | +10% manufacturing speed |
 | Veldris | +15% mining yield in their systems |
-| Free Covenant | +10% market sell price |
-| Null Syndicate | +20% combat loot quality |
+| Free Longroad | +10% market sell price |
+| Null Cartel | +20% combat loot quality |
 
 ## Player-Owned Station (POS)
 
-- New manufacturing recipe `pos-core` (T2 tier): requires advanced minerals + T2 components.
+- New manufacturing recipe `pos-core` (Advanced tier): requires advanced minerals + Advanced components.
 - New store action: `deployPOS(systemId): void` — places POS in `FactionsState.outposts` (stub already exists in type).
-- POS acts as full Corp HQ: factory, refinery, hangar access for all fleets.
+- POS acts as full HQ: factory, refinery, hangar access for all fleets.
 - POS upgradeable via `StructuresState.levels` (already stubbed): Level 1–5, each level increases speed/yield bonuses and unlocks additional slots.
 - POS can be attacked by NPC factions if faction rep is sufficiently negative → creates defense alert event.
 
 ## UI Changes
 
-- `src/ui/panels/SystemPanel.tsx`: Gold ⬡ icon on orrery star when viewing the Corp HQ system. Docked stations can now be registered if the corp meets the standing and credit requirements; already-registered stations can be promoted to Corp HQ.
+- `src/ui/panels/SystemPanel.tsx`: Gold ⬡ icon on orrery star when viewing the HQ system. Docked stations can now be registered if the corporation meets the standing and credit requirements; already-registered stations can be promoted to HQ.
 - `src/ui/panels/ManufacturingPanel.tsx`: Show HQ status banner and hard-stop job creation/research/copy actions if no HQ is registered.
 - `src/ui/panels/ReprocessingPanel.tsx`: Show HQ status banner and disable job creation/auto-refinery controls if no HQ is registered.
 
@@ -1681,13 +2125,13 @@ Manufacturing and reprocessing gain a soft warning (then hard gate in this phase
 ## What Was Built So Far
 
 - Stations now expose registration requirements and costs by faction.
-- Docked stations can be registered as corp facilities through `registerWithStation`, which also promotes the chosen station to active Corp HQ.
+- Docked stations can be registered as corporation facilities through `registerWithStation`, which also promotes the chosen station to active HQ.
 - `setHomeStation` is now restricted to stations already present in `registeredStations`, so HQ reassignment follows the registration flow instead of bypassing it.
-- Manufacturing, blueprint research/copy, and reprocessing actions now require an active Corp HQ in the store layer.
-- Active Corp HQ stations now grant faction-specific passive bonuses: Concordat manufacturing speed, Veldris mining yield in Veldris space, Covenant market sell price, and Syndicate combat loot quality.
+- Manufacturing, blueprint research/copy, and reprocessing actions now require an active HQ in the store layer.
+- Active HQ stations now grant faction-specific passive bonuses: Authority manufacturing speed, Veldris mining yield in Veldris space, Longroad market sell price, and Cartel combat loot quality.
 - System, Manufacturing, and Reprocessing panels now surface HQ state directly so the gating is visible to the player.
 - `pos-core` can now be manufactured as a strategic infrastructure component and consumed through `deployPOS(systemId)` to anchor a player outpost.
-- Player outposts now occupy the Corp HQ slot, satisfy manufacturing/reprocessing HQ gating, surface in the System and Overview panels, and seed the future FC-4 upgrade path via persistent outpost state plus `structures.levels` tracking.
+- Player outposts now occupy the HQ slot, satisfy manufacturing/reprocessing HQ gating, surface in the System and Overview panels, and seed the future FC-4 upgrade path via persistent outpost state plus `structures.levels` tracking.
 
 ## Files Changed
 
@@ -1696,13 +2140,13 @@ Manufacturing and reprocessing gain a soft warning (then hard gate in this phase
 | `src/types/faction.types.ts` | Add station registration cost/standing fields |
 | `src/game/systems/factions/station.gen.ts` | Deterministic station registration requirements by faction |
 | `src/stores/gameStore.ts` | `registerWithStation`; restrict HQ reassignment to registered stations; gate manufacturing/reprocessing actions behind HQ presence |
-| `src/stores/initialState.ts` | Seed starter Corp HQ as already registered |
+| `src/stores/initialState.ts` | Seed starter HQ as already registered |
 | `src/game/persistence/saveLoad.ts` | Migrate legacy saves so `registeredStations` always includes `homeStationId` |
 | `src/game/systems/factions/faction.logic.ts` | Active HQ station lookup + faction passive bonus definitions |
-| `src/game/systems/manufacturing/manufacturing.logic.ts` | Concordat HQ manufacturing bonus applied to effective speed |
-| `src/game/systems/market/market.logic.ts` | Covenant HQ sell-price bonus applied to effective market value |
+| `src/game/systems/manufacturing/manufacturing.logic.ts` | Authority HQ manufacturing bonus applied to effective speed |
+| `src/game/systems/market/market.logic.ts` | Longroad HQ sell-price bonus applied to effective market value |
 | `src/game/systems/fleet/fleet.tick.ts` | Veldris HQ mining bonus applied in Veldris-controlled systems |
-| `src/game/systems/combat/combat.logic.ts` | Syndicate HQ loot-quality bonus applied to victory loot rolls |
+| `src/game/systems/combat/combat.logic.ts` | Cartel HQ loot-quality bonus applied to victory loot rolls |
 | `src/ui/panels/SystemPanel.tsx` | HQ marker, station registration flow, registered-station HQ reassignment, missing-HQ banner |
 | `src/ui/panels/ManufacturingPanel.tsx` | HQ status indicator |
 | `src/ui/panels/ReprocessingPanel.tsx` | HQ status indicator |
@@ -1789,8 +2233,8 @@ Sustained mining operations in contested space attract NPC pirate responses, cre
 
 - `src/game/systems/fleet/fleet.tick.ts` / `src/game/systems/combat/combat.logic.ts`:
   - Track per-fleet `continuousMiningMinutes` counter (reset on fleet move or idle).
-  - If mining in lowsec and `continuousMiningMinutes >= 20`: spawn a pirate group threat in the system.
-  - If mining in nullsec and `continuousMiningMinutes >= 10`: spawn a stronger NPC group.
+  - If mining in Dim space and `continuousMiningMinutes >= 20`: spawn a pirate group threat in the system.
+  - If mining in Dark space and `continuousMiningMinutes >= 10`: spawn a stronger NPC group.
   - If fleet has a combat wing assigned: auto-engage (reuse existing patrol/combat order resolution).
   - If no combat wing: fire a fleet alert event — `{ type: 'mining-threat', fleetId, systemId }`; mining pauses.
 
@@ -1844,7 +2288,7 @@ Reputation milestones unlock fleet-specific passive bonuses:
 
 # Phase 5 — Factions, Stations & Mission Boards
 
-> **Status:** Designed, not yet implemented.
+> **Status:** Designed, not yet implemented. The mission boards below are replaced by the contracts in [Idleverse_PATHS_AND_CHARTERS.md](Idleverse_PATHS_AND_CHARTERS.md).
 > **Depends on:** FC-4 for station registration/HQ gating; uses already-shipped Phase 2 combat results for mission and hostility hooks.
 
 ## Goal
@@ -1855,7 +2299,7 @@ Hostile factions send NPC patrols after player fleets in their territory.
 
 ## Faction Standing Consequences
 
-All 4 factions (Concordat, Veldris, Free Covenant, Null Syndicate) already track reputation.
+All 4 factions (Authority, Veldris, Free Longroad, Null Cartel) already track reputation.
 This phase wires rep to actual gameplay:
 
 | Standing | Threshold | Consequence |
@@ -1884,7 +2328,7 @@ Services are already generated per station — this phase makes them functional:
 | **Factory** | Manufacturing speed bonus applied while any fleet is docked here |
 | **Refit** | Fit/swap modules without returning to home system |
 | **Intel** | Reveals all anomalies in adjacent systems for 24h (Friendly+ only) |
-| **Blackmarket** | Nullsec only. Fence goods at 70% value; buy contraband modules |
+| **Blackmarket** | Dark space only. Fence goods at 70% value; buy contraband modules |
 | **Hangar** | Remote storage; items can be retrieved by any of your fleets |
 
 ## Mission System
@@ -1909,7 +2353,7 @@ MissionObjective =
 ```
 
 Mission boards: 3–5 missions per station, refreshed every 4 hours.
-Tier access gated by standing (T1 = Neutral+, T2 = Friendly+, T3 = Trusted+).
+Tier access gated by standing (Standard = Neutral+, Advanced = Friendly+, T3 = Trusted+).
 
 **Max active missions:** 3 default; +1 at Trade L3; +1 at Trade L5.
 
@@ -1941,7 +2385,7 @@ Tier access gated by standing (T1 = Neutral+, T2 = Friendly+, T3 = Trusted+).
 
 # Phase 6 — Player Structures & Outposts
 
-> **Status:** High-level design only, details TBD.
+> **Status:** Replaced. Posts are built, and region charters take the place of the specialised structures below: see [Idleverse_PATHS_AND_CHARTERS.md](Idleverse_PATHS_AND_CHARTERS.md).
 
 ## Goal
 
@@ -1953,7 +2397,7 @@ specialize systems for production, combat, or trade — and must be actively def
 | Structure | Key Benefit | Specialization |
 |---|---|---|
 | Refinery Outpost | +20% ore yield in system, ore compression | Mining base |
-| Factory Outpost | +30% manufacturing speed; T2 jobs available locally | Production hub |
+| Factory Outpost | +30% manufacturing speed; Advanced jobs available locally | Production hub |
 | Trade Hub | +NPC trader traffic → larger demand volume + higher prices | Commerce center |
 | Defense Platform | +50% fleet combat rating in system; auto-engages hostile NPCs | Security |
 | Deep Space Relay | +10 LY jump range for all fleets in system | Logistics |
@@ -1983,7 +2427,7 @@ One structure type per system (specialization choice). Upgradeable Level 1–5.
 
 ## Goal
 
-After the endgame (T2 fleet, nullsec operation, maxed skills), players enter a meaningful reset
+After the endgame (Advanced fleet, Dark space operation, maxed skills), players enter a meaningful reset
 loop. Prestige feels like completing a chapter — preserving identity while opening new depth.
 
 ## Prestige Requirements
@@ -2039,7 +2483,7 @@ Add a player-facing command inbox that preserves important gameplay events after
 ---
 
 # Initiative — First-Pass Tutorial Tour
-> **Status:** Active
+> **Status:** Retired, December 2026. Replaced by Next moves leads; the code was removed. Kept below as history.
 > **Last updated:** March 2026
 > **Depends on:** Overview guidance mode, top-level shell in `GameLayout`, save/load migration, focus-target navigation
 
@@ -2084,7 +2528,7 @@ Add a visually appealing onboarding layer for brand-new players so the opening l
 - `src/ui/layouts/GameLayout.tsx`
 - `docs/Idleverse_AI_Architecture.md`
 - `docs/Idleverse_SYSTEM_BLUEPRINTS.md`
-- 8+ T2 blueprints researched
+- 8+ Advanced blueprints researched
 
 ## What Resets
 
@@ -2132,7 +2576,7 @@ combat; succession system for officer slots.
 Scheduled world events visible on the galaxy map with countdown timers:
 - **Faction Wars** — two factions contest a system; player can ally and earn high rep
 - **Resource Boom** — system briefly offers 2× demand multiplier
-- **Pirate Invasion** — nullsec group raids lowsec systems; player can intercept for bonus bounty
+- **Pirate Invasion** — Dark space group raids Dim space systems; player can intercept for bonus bounty
 
 ## Candidate D — Salvage & Reverse Engineering
 
@@ -2140,7 +2584,7 @@ Wrecked NPC ships leave debris collectible by salvage fleets:
 - Salvage modules collect components from wrecks
 - Wrecks can be reverse-engineered into BPC Fragments
 - Combining 3 matching fragments produces a usable BPC
-- Alternative path to T2 items that bypasses research but requires more combat time
+- Alternative path to Advanced items that bypasses research but requires more combat time
 
 ## Candidate E — Colonization & Population
 

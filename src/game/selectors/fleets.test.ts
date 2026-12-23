@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GameState, ShipInstance } from '@/types/game.types';
 import { createInitialState } from '@/stores/initialState';
 import { classifyFleet, countHulls, selectFleetOverview, selectFleetSummaries } from '@/game/selectors/fleets';
+import { beltKey } from '@/game/systems/mining/beltKeys';
 
 function baseState(): GameState {
   const state = structuredClone(createInitialState());
@@ -72,5 +73,31 @@ describe('fleet selectors', () => {
     const fleet = Object.values(state.systems.fleet.fleets)[0];
     fleet.combatOrder = {} as NonNullable<typeof fleet.combatOrder>;
     expect(selectFleetSummaries(state).find(entry => entry.id === fleet.id)?.state).toBe('combat');
+  });
+});
+
+describe('fleet stalls', () => {
+  function minerFleet(state: GameState) {
+    const fleet = Object.values(state.systems.fleet.fleets)[0];
+    const miner = fleet.shipIds.map(id => state.systems.fleet.ships[id]).find(candidate => candidate?.assignedBeltId);
+    if (!miner) throw new Error('starter fleet has no miner');
+    miner.activity = 'mining';
+    return { fleet, miner };
+  }
+
+  it('reports no stall while the starter fleet mines', () => {
+    const state = baseState();
+    const { fleet } = minerFleet(state);
+    expect(selectFleetSummaries(state).find(summary => summary.id === fleet.id)?.stall).toBeNull();
+  });
+
+  it('says when every belt the fleet works is mined out, and when it grows back', () => {
+    const state = baseState();
+    const { fleet, miner } = minerFleet(state);
+    const respawnAt = state.lastUpdatedAt + 3_600_000;
+    state.systems.mining.beltRespawnAt = { [beltKey(fleet.currentSystemId, miner.assignedBeltId ?? '')]: respawnAt };
+    const summary = selectFleetSummaries(state).find(candidate => candidate.id === fleet.id);
+    expect(summary?.stall).toBe('mined-out');
+    expect(summary?.stallEndsAt).toBe(respawnAt);
   });
 });

@@ -1,11 +1,10 @@
 import { useMemo } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { useUiStore, type InboxView } from '@/stores/uiStore';
-import { getSystemById } from '@/game/galaxy/galaxy.gen';
 import type { NotificationEntry, NotificationSeverity } from '@/types/game.types';
-import { filterNotifications, formatNotificationAge, getUnreadNotificationCount } from '@/ui/components/notificationFormat';
+import { filterNotifications, formatNotificationAge, getUnreadNotificationCount, notificationPlace } from '@/ui/components/notificationFormat';
 import { QuietNote, RosterRow, RosterRowButton } from '@/ui/features/fleets/rosterParts';
-import { ActionButton, DockedHeader, Segmented, Switch, cx } from '@/ui/primitives';
+import { ActionButton, ArtPicture, DockedHeader, Segmented, Switch, cx, type ArtRef } from '@/ui/primitives';
 
 const SEVERITY_DOT: Record<NotificationSeverity, string> = {
   critical: 'bg-red-400',
@@ -26,6 +25,17 @@ const CATEGORY_LABELS: Record<NotificationEntry['category'], string> = {
   system: 'System',
 };
 
+const CATEGORY_ART: Record<NotificationEntry['category'], ArtRef> = {
+  progression: { place: 'forecast' },
+  industry: { place: 'factory' },
+  fleet: { hull: 'frigate' },
+  combat: { place: 'combat' },
+  exploration: { place: 'explore' },
+  economy: { place: 'routes' },
+  faction: { place: 'intel' },
+  system: { place: 'station' },
+};
+
 function dayLabel(createdAt: number, now: number): string {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
@@ -34,16 +44,7 @@ function dayLabel(createdAt: number, now: number): string {
   return 'Earlier';
 }
 
-function sourceName(entry: NotificationEntry, seed: number): string | null {
-  if (!entry.sourceSystem) return null;
-  try {
-    return getSystemById(seed, entry.sourceSystem).name;
-  } catch {
-    return null;
-  }
-}
-
-/** <summary>The Inbox panel: every alert and message the corp has received, grouped by day, with the place each one points to.</summary> */
+/** <summary>The Inbox panel: every alert and message the corporation has received, grouped by day, with the place each one points to.</summary> */
 export function InboxPanel() {
   const entries = useGameStore(s => s.state.notifications.entries);
   const seed = useGameStore(s => s.state.galaxy.seed);
@@ -141,16 +142,17 @@ export function InboxPanel() {
           <div className="flex flex-col gap-4">
             {groups.map(group => (
               <section key={group.label} className="flex flex-col gap-1.5">
-                <h4 className="font-ui text-ui-2xs font-semibold uppercase tracking-wider text-ink-subtle">{group.label}</h4>
+                <h4 className="font-ui text-ui-sm font-semibold text-ink-strong">{group.label}</h4>
                 {group.items.map(run => {
                   const entry = run[0];
                   const expanded = openId === entry.id;
-                  const source = sourceName(entry, seed);
+                  const source = notificationPlace(entry, seed);
                   const unreadInRun = run.some(item => !item.readAt);
                   return (
                     <RosterRow key={entry.id} expanded={expanded}>
                       <RosterRowButton expanded={expanded} onToggle={() => toggle(run)}>
                         <span className={cx('h-2 w-2 shrink-0 rounded-full', SEVERITY_DOT[entry.severity], !unreadInRun && 'opacity-40')} aria-hidden="true" />
+                        <ArtPicture art={CATEGORY_ART[entry.category]} width={48} height={36} className={unreadInRun ? undefined : 'opacity-50'} />
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className={cx('truncate text-ui-sm', unreadInRun ? 'font-semibold text-ink-strong' : 'text-ink-muted')}>
                             {entry.title}

@@ -1,4 +1,5 @@
-import { useState, useCallback, useMemo } from 'react';
+import { SPACE_NAME, SPACE_SHORT } from '@/game/words';
+import { useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import { getAliveNpcGroupsInSystem } from '@/game/systems/combat/combat.logic';
 import { GameDropdown, type DropdownOption } from '@/ui/components/GameDropdown';
@@ -10,23 +11,68 @@ import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
 import { FACTION_DEFINITIONS } from '@/game/systems/factions/faction.config';
 import { getLocalPrice } from '@/game/systems/market/market.logic';
 import { RESOURCE_REGISTRY } from '@/game/resources/resourceRegistry';
-import { getTutorialFleetTravelContext, isTutorialStepCurrent } from '@/game/progression/tutorialSequence';
 import type { StarSystem } from '@/types/galaxy.types';
 import type { ShipInstance, PlayerFleet } from '@/types/game.types';
 import type { RouteSecurityFilter } from '@/types/faction.types';
 import { OPERATION_LABEL, OPERATION_ORDER, type SystemOperations } from '@/game/selectors/operations';
 import { OPERATION_COLOR, OPERATION_GLYPH } from '@/ui/scene/galaxy/operationsView';
-import { DEFAULT_JUMP_RANGE_LY, MapFilters, ActiveRoute, HoverPreview, RouteDispatchFeedback, DestinationSortMode, DestinationSecurityFilter, DestinationThreatFilter, secColor, secLabel, starTypeGlyph, STAR_COL } from '@/ui/scene/galaxy/galaxyMap.model';
+import { starConfigurationLabel } from '@/game/galaxy/starProfile';
+import { DEFAULT_JUMP_RANGE_LY, MAX_JUMP_RANGE_LY, MapFilters, ActiveRoute, RouteDispatchFeedback, DestinationSortMode, DestinationSecurityFilter, DestinationThreatFilter, secColor, secLabel, starTypeGlyph, STAR_COL } from '@/ui/scene/galaxy/galaxyMap.model';
+import { systemById } from '@/game/galaxy/jumpGraph';
+import { UNCHARTED_SYSTEM_NAME } from '@/game/galaxy/charted';
 
+
+const JUMP_DEPTH_CHOICES = [1, 2, 3, 4, 5];
+
+type LegendLine = { color: string; label: string; dashed?: boolean; diamond?: boolean };
+
+const LEGEND_LINES: Array<{ title: string; lines: LegendLine[] }> = [
+  {
+    title: 'Borders',
+    lines: [
+      { color: '#22d3ee', label: 'Gate: one of only 1–2 ways across', diamond: true },
+      { color: 'rgba(250,204,21,0.8)', label: 'Corridor: jump across along here' },
+    ],
+  },
+  {
+    title: 'Routes',
+    lines: [
+      { color: '#22d3ee', label: 'Jumps from the selected system', dashed: true },
+      { color: '#34d399', label: 'Trade route, paying well' },
+      { color: '#fbbf24', label: 'Trade route, thin margin' },
+      { color: '#fb7185', label: 'Trade route, losing money' },
+      { color: '#94a3b8', label: 'Trade route, paused', dashed: true },
+    ],
+  },
+];
+
+function LegendSwatch({ line }: { line: LegendLine }) {
+  return (
+    <svg width={18} height={8} viewBox="0 0 18 8" style={{ flexShrink: 0 }} aria-hidden="true">
+      <line x1={1} y1={4} x2={17} y2={4} stroke={line.color} strokeWidth={1.6} strokeLinecap="round" strokeDasharray={line.dashed ? '3 3' : undefined} />
+      {line.diamond && <path d="M9 1 L12 4 L9 7 L6 4 Z" fill={line.color} />}
+    </svg>
+  );
+}
 
 export function FilterPanel({
   filters,
   onChange,
   layout = 'rail',
+  jumpRangeLY,
+  onJumpRangeChange,
+  fleetJumpRangeLY,
+  jumpDepth,
+  onJumpDepthChange,
 }: {
   filters: MapFilters;
   onChange: (f: MapFilters) => void;
   layout?: 'rail' | 'sheet';
+  jumpRangeLY?: number;
+  onJumpRangeChange?: (ly: number) => void;
+  fleetJumpRangeLY?: number;
+  jumpDepth?: number;
+  onJumpDepthChange?: (jumps: number) => void;
 }) {
   function toggle(key: keyof MapFilters) {
     onChange({ ...filters, [key]: !filters[key] });
@@ -46,23 +92,28 @@ export function FilterPanel({
   });
 
   const rows: Array<{ key: keyof MapFilters; label: string; color: string }> = [
-    { key: 'highsec',       label: 'High-Sec',      color: '#4ade80' },
-    { key: 'lowsec',        label: 'Low-Sec',        color: '#fb923c' },
-    { key: 'nullsec',       label: 'Null-Sec',       color: '#f87171' },
+    { key: 'highsec',       label: SPACE_NAME.highsec, color: '#4ade80' },
+    { key: 'lowsec',        label: SPACE_NAME.lowsec, color: '#fb923c' },
+    { key: 'nullsec',       label: SPACE_NAME.nullsec, color: '#f87171' },
     { key: 'showLabels',    label: 'Show Labels',    color: '#cbd5e1' },
+    { key: 'showRegions',   label: 'Show Regions',   color: '#22d3ee' },
+    { key: 'showTerritories', label: 'Show Territories', color: '#a78bfa' },
     { key: 'onlyVisited',   label: 'Only Visited',   color: '#22d3ee' },
     { key: 'onlyWithBelts', label: 'Has Ore Belts',  color: '#4ade80' },
-    { key: 'hasNullOres',   label: 'Rare Null Ores', color: '#22d3ee' },
+    { key: 'hasNullOres',   label: 'Dark Space Ores', color: '#22d3ee' },
     { key: 'showOperations', label: 'Show Operations', color: '#fde68a' },
+    { key: 'showMarketEvents', label: 'Show Market Events', color: '#fb923c' },
+    { key: 'showConvoys', label: 'Show NPC Trade', color: '#a5b4fc' },
     { key: 'onlyOperations', label: 'Only My Systems', color: '#fde68a' },
   ];
 
   const sections: Array<{ title: string; keys: Array<keyof MapFilters> }> = [
     { title: 'Security Zone', keys: ['highsec', 'lowsec', 'nullsec'] },
-    { title: 'Display',       keys: ['showLabels'] },
+    { title: 'Display',       keys: ['showLabels', 'showRegions', 'showTerritories'] },
     { title: 'Discovery',     keys: ['onlyVisited'] },
     { title: 'Resources',     keys: ['onlyWithBelts', 'hasNullOres'] },
     { title: 'Your Operations', keys: ['showOperations', 'onlyOperations'] },
+    { title: 'Market', keys: ['showMarketEvents', 'showConvoys'] },
   ];
 
   return (
@@ -101,7 +152,70 @@ export function FilterPanel({
         </div>
       ))}
 
-      {/* Legend */}
+      {jumpRangeLY !== undefined && onJumpRangeChange && (
+        <div style={{ padding: inSheet ? '10px 14px' : '7px 12px', borderBottom: '1px solid rgba(22,30,52,0.35)' }}>
+          <div style={{ fontSize: 8, color: '#334155', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 5, display: 'flex', justifyContent: 'space-between' }}>
+            <span>Jump Lines</span>
+            <span style={{ color: '#94a3b8', fontFamily: 'monospace', letterSpacing: 0, opacity: filters.showJumpLines ? 1 : 0.45 }}>{jumpRangeLY} LY</span>
+          </div>
+          <label className="starmap-filter-row" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', padding: inSheet ? '4px 0' : undefined }}>
+            <span className="starmap-filter-check" style={checkBtn(filters.showJumpLines, '#22d3ee')} onClick={() => toggle('showJumpLines')}>
+              <span style={checkInner(filters.showJumpLines, '#22d3ee')} />
+            </span>
+            <span style={{ fontSize: inSheet ? 11 : 10, color: filters.showJumpLines ? '#22d3ee' : '#475569' }}>
+              Show Jump Lines
+            </span>
+          </label>
+          <div style={{ marginTop: 6, opacity: filters.showJumpLines ? 1 : 0.45 }}>
+          <input
+            type="range"
+            min={5}
+            max={MAX_JUMP_RANGE_LY}
+            step={1}
+            value={jumpRangeLY}
+            aria-label="Jump range in light-years"
+            onChange={e => onJumpRangeChange(parseInt(e.target.value, 10))}
+            style={{ width: '100%', accentColor: '#22d3ee', cursor: 'pointer' }}
+          />
+          {jumpDepth !== undefined && onJumpDepthChange && (
+            <div style={{ marginTop: 6 }}>
+              <div style={{ fontSize: 8, color: '#334155', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 4 }}>Jumps out</div>
+              <div role="group" aria-label="Jumps out from the selected system" style={{ display: 'flex', gap: 4 }}>
+                {JUMP_DEPTH_CHOICES.map(jumps => (
+                  <button
+                    key={jumps}
+                    type="button"
+                    aria-pressed={jumpDepth === jumps}
+                    onClick={() => onJumpDepthChange(jumps)}
+                    style={{
+                      flex: 1, padding: '3px 0', borderRadius: 4, cursor: 'pointer', fontFamily: 'monospace', fontSize: inSheet ? 11 : 10,
+                      color: jumpDepth === jumps ? '#22d3ee' : '#64748b',
+                      border: `1px solid ${jumpDepth === jumps ? 'rgba(34,211,238,0.55)' : 'rgba(51,65,85,0.6)'}`,
+                      background: jumpDepth === jumps ? 'rgba(34,211,238,0.12)' : 'transparent',
+                    }}
+                  >
+                    {jumps}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div style={{ fontSize: inSheet ? 10 : 9, color: '#475569', lineHeight: 1.4, marginTop: 5 }}>
+            Select a system to see where these jumps reach. Routes use the same range.
+          </div>
+          {fleetJumpRangeLY !== undefined && fleetJumpRangeLY !== jumpRangeLY && (
+            <button
+              type="button"
+              onClick={() => onJumpRangeChange(fleetJumpRangeLY)}
+              style={{ marginTop: 5, fontSize: inSheet ? 10 : 9, color: '#22d3ee', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+            >
+              Use your best ship's range ({fleetJumpRangeLY} LY)
+            </button>
+          )}
+          </div>
+        </div>
+      )}
+
       <div style={{ padding: inSheet ? '10px 14px' : '7px 12px' }}>
         <div style={{ fontSize: 8, color: '#334155', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 6 }}>
           Legend
@@ -109,15 +223,26 @@ export function FilterPanel({
         {[
           { dot: '#22d3ee', label: 'Jump range / route' },
           { dot: '#fbbf24', label: 'Selected system' },
-          { dot: '#4ade80', label: 'High-sec' },
-          { dot: '#fb923c', label: 'Low-sec' },
-          { dot: '#f87171', label: 'Null-sec' },
+          { dot: '#4ade80', label: SPACE_NAME.highsec },
+          { dot: '#fb923c', label: SPACE_NAME.lowsec },
+          { dot: '#f87171', label: SPACE_NAME.nullsec },
           { dot: '#22d3ee', label: '◉ Rare ores', small: true },
           ...OPERATION_ORDER.map(kind => ({ dot: OPERATION_COLOR[kind], label: `${OPERATION_GLYPH[kind]} ${OPERATION_LABEL[kind]}`, small: false })),
         ].map((l, i) => (
           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 3 }}>
             <span style={{ width: l.small ? 5 : 7, height: l.small ? 5 : 7, borderRadius: '50%', background: l.dot, flexShrink: 0, opacity: l.small ? 0.6 : 1 }} />
-            <span style={{ fontSize: 9, color: '#334155' }}>{l.label}</span>
+            <span style={{ fontSize: inSheet ? 10 : 9, color: '#64748b' }}>{l.label}</span>
+          </div>
+        ))}
+        {LEGEND_LINES.map(group => (
+          <div key={group.title} style={{ marginTop: 8 }}>
+            <div style={{ fontSize: 8, color: '#334155', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 4 }}>{group.title}</div>
+            {group.lines.map(line => (
+              <div key={line.label} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+                <LegendSwatch line={line} />
+                <span style={{ fontSize: inSheet ? 10 : 9, color: '#64748b', lineHeight: 1.3 }}>{line.label}</span>
+              </div>
+            ))}
           </div>
         ))}
       </div>
@@ -149,8 +274,6 @@ export function RoutePlanner({
   dispatchFeedback: RouteDispatchFeedback | null;
 }) {
   const gameState = useGameStore(s => s.state);
-  const tutorialDispatchStep = isTutorialStepCurrent(gameState, 'starmap-dispatch-fleet');
-  const tutorialFleetContext = getTutorialFleetTravelContext(gameState);
   const knownSystems = useMemo(
     () => allSystems.filter(s => visitedSystems[s.id]).sort((a, b) => a.name.localeCompare(b.name)),
     [allSystems, visitedSystems],
@@ -169,29 +292,6 @@ export function RoutePlanner({
     background: 'rgba(6,9,20,0.8)', color: '#94a3b8',
     border: '1px solid rgba(30,40,60,0.8)', borderRadius: 6,
   };
-  const tutorialFocusWrapStyle: React.CSSProperties = tutorialDispatchStep
-    ? {
-        borderRadius: 10,
-        padding: 4,
-        background: 'linear-gradient(135deg, rgba(34,211,238,0.14), rgba(6,9,20,0))',
-        boxShadow: '0 0 0 1px rgba(34,211,238,0.16), 0 0 18px rgba(34,211,238,0.16)',
-      }
-    : {};
-  const tutorialButtonStyle: React.CSSProperties = tutorialDispatchStep
-    ? {
-        boxShadow: '0 0 0 1px rgba(34,211,238,0.18), 0 0 18px rgba(34,211,238,0.18)',
-        borderColor: 'rgba(103,232,249,0.5)',
-      }
-    : {};
-  const tutorialDropdownStyle: React.CSSProperties = tutorialDispatchStep
-    ? {
-        ...selStyle,
-        border: '1px solid rgba(103,232,249,0.48)',
-        background: 'rgba(8,51,68,0.30)',
-        color: '#cffafe',
-        boxShadow: '0 0 0 1px rgba(34,211,238,0.14), 0 0 16px rgba(34,211,238,0.14)',
-      }
-    : selStyle;
 
   const ROUTE_FLEET_COLORS = ['#a78bfa', '#fb923c', '#34d399', '#f472b6', '#60a5fa'];
   const selectedFleet = routeFleetId ? (playerFleets.find(f => f.id === routeFleetId) ?? null) : null;
@@ -199,7 +299,7 @@ export function RoutePlanner({
     ? ROUTE_FLEET_COLORS[playerFleets.indexOf(selectedFleet) % ROUTE_FLEET_COLORS.length]
     : null;
   const routeOriginSystem = useMemo(
-    () => allSystems.find(system => system.id === routeFrom) ?? allSystems.find(system => system.id === currentSystemId) ?? null,
+    () => systemById(allSystems, routeFrom) ?? systemById(allSystems, currentSystemId) ?? null,
     [allSystems, currentSystemId, routeFrom],
   );
   const selectedFleetRange = useMemo(() => {
@@ -215,14 +315,14 @@ export function RoutePlanner({
   }, [selectedFleet?.id, fleetShips]);
 
   const FILTER_OPTIONS: Array<{ value: RouteSecurityFilter; label: string; color: string; title: string }> = [
-    { value: 'shortest',   label: 'Shortest',   color: '#22d3ee', title: 'Fewest hops — ignores security' },
-    { value: 'avoid-null', label: 'No Null',    color: '#fb923c', title: 'Avoid nullsec intermediate nodes' },
-    { value: 'avoid-low',  label: 'No Low',     color: '#4ade80', title: 'Highsec only (avoid lowsec + null)' },
-    { value: 'safest',     label: 'Safest',     color: '#a78bfa', title: 'Dijkstra: strongly prefers highsec, avoids dangerous systems' },
+    { value: 'shortest',   label: 'Shortest',   color: '#22d3ee', title: 'Fewest jumps, through any space' },
+    { value: 'avoid-null', label: 'Avoid Dark',   color: '#fb923c', title: 'Avoids Dark space on the way' },
+    { value: 'avoid-low',  label: 'Lit only',    color: '#4ade80', title: 'Lit lanes only' },
+    { value: 'safest',     label: 'Safest',     color: '#a78bfa', title: 'Safest route: Dim and Dark space only where no Lit lane goes' },
   ];
   const fleetOptions = useMemo<DropdownOption[]>(() => (
     playerFleets.map(fleet => {
-      const system = allSystems.find(s => s.id === fleet.currentSystemId);
+      const system = systemById(allSystems, fleet.currentSystemId);
       const inTransit = !!fleet.fleetOrder;
       const tone: DropdownOption['tone'] = inTransit ? 'amber' : 'cyan';
       return {
@@ -238,7 +338,7 @@ export function RoutePlanner({
     })
   ), [allSystems, playerFleets]);
   const originOptions = useMemo<DropdownOption[]>(() => {
-    const currentSystem = allSystems.find(s => s.id === currentSystemId);
+    const currentSystem = systemById(allSystems, currentSystemId);
     const known = knownSystems.filter(s => s.id !== currentSystemId).map(system => {
       const tone: DropdownOption['tone'] = system.security === 'highsec' ? 'emerald' : system.security === 'lowsec' ? 'amber' : 'rose';
       return {
@@ -460,10 +560,10 @@ export function RoutePlanner({
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {[
-            { value: 'all', label: 'Any Sec', color: '#22d3ee' },
-            { value: 'highsec', label: 'High', color: '#34d399' },
-            { value: 'lowsec', label: 'Low', color: '#fb923c' },
-            { value: 'nullsec', label: 'Null', color: '#f87171' },
+            { value: 'all', label: 'Any', color: '#22d3ee' },
+            { value: 'highsec', label: SPACE_SHORT.highsec, color: '#34d399' },
+            { value: 'lowsec', label: SPACE_SHORT.lowsec, color: '#fb923c' },
+            { value: 'nullsec', label: SPACE_SHORT.nullsec, color: '#f87171' },
           ].map(chip => (
             <button
               key={chip.value}
@@ -579,8 +679,8 @@ export function RoutePlanner({
       : 1;
     let total = 0;
     for (let index = 0; index < activeRoute.path.length - 1; index += 1) {
-      const from = allSystems.find(system => system.id === activeRoute.path[index]);
-      const to = allSystems.find(system => system.id === activeRoute.path[index + 1]);
+      const from = systemById(allSystems, activeRoute.path[index]);
+      const to = systemById(allSystems, activeRoute.path[index + 1]);
       if (!from || !to) continue;
       total += selectedFleet
         ? calcFleetLegDuration(gameState, from, to, routeWarpMultiplier)
@@ -604,11 +704,7 @@ export function RoutePlanner({
       </div>
 
       {/* Fleet selector */}
-      <div
-        data-tutorial-anchor={tutorialDispatchStep ? 'starmap-route-fleet' : undefined}
-        className={tutorialDispatchStep ? 'tutorial-breathe relative z-[74]' : undefined}
-        style={tutorialDispatchStep ? tutorialFocusWrapStyle : undefined}
-      >
+      <div>
         <div style={{ fontSize: 8, color: '#475569', marginBottom: 3 }}>Fleet (as origin)</div>
         <GameDropdown
           value={routeFleetId ?? ''}
@@ -620,7 +716,7 @@ export function RoutePlanner({
           searchPlaceholder="Search fleets or staging systems..."
           size="compact"
           menuWidth={320}
-          buttonStyle={tutorialDropdownStyle}
+          buttonStyle={selStyle}
         />
       </div>
 
@@ -637,7 +733,7 @@ export function RoutePlanner({
             <span style={{ fontSize: 10 }}>▶</span>
             <span style={{ fontWeight: 600 }}>{selectedFleet.name}</span>
             <span style={{ color: '#64748b', fontSize: 8 }}>
-              @ {allSystems.find(s => s.id === selectedFleet.currentSystemId)?.name ?? '?'}
+              @ {systemById(allSystems, selectedFleet.currentSystemId)?.name ?? '?'}
             </span>
           </div>
         ) : (
@@ -656,11 +752,7 @@ export function RoutePlanner({
         )}
       </div>
 
-      <div
-        data-tutorial-anchor={tutorialDispatchStep ? 'starmap-route-destination' : undefined}
-        className={tutorialDispatchStep ? 'tutorial-breathe relative z-[74]' : undefined}
-        style={tutorialDispatchStep ? tutorialFocusWrapStyle : undefined}
-      >
+      <div>
         <div style={{ fontSize: 8, color: '#475569', marginBottom: 3 }}>Destination</div>
         <GameDropdown
           value={routeTo ?? ''}
@@ -677,12 +769,10 @@ export function RoutePlanner({
           detailTitle={selectedDestinationOption?.label ? `${selectedDestinationOption.label} intel` : 'Destination intel'}
           detailEmpty="Hover a destination to inspect it before selecting."
           detailPlacement="bottom"
-          buttonStyle={tutorialDropdownStyle}
+          buttonStyle={selStyle}
         />
-        <div style={{ fontSize: 7, color: tutorialDispatchStep ? '#67e8f9' : '#334155', marginTop: 4, lineHeight: 1.45 }}>
-          {tutorialDispatchStep && tutorialFleetContext.targetSystemName
-            ? `Route the starter fleet into ${tutorialFleetContext.targetSystemName}, then solve and dispatch the route.`
-            : 'Tip: sort by distance, narrow by security or threat profile, then click a system on the map at any time to set it as the destination.'}
+        <div style={{ fontSize: 7, color: '#334155', marginTop: 4, lineHeight: 1.45 }}>
+          Tip: sort by distance, narrow by security or threat profile, then click a system on the map at any time to set it as the destination.
         </div>
       </div>
 
@@ -694,7 +784,7 @@ export function RoutePlanner({
           </span>
         </div>
         <div style={{ position: 'relative' }}>
-          <input type="range" min={5} max={60} step={1} value={jumpRangeLY}
+          <input type="range" min={5} max={MAX_JUMP_RANGE_LY} step={1} value={jumpRangeLY}
             onChange={e => onSetJumpRange(parseInt(e.target.value, 10))}
             style={{ width: '100%', accentColor: '#22d3ee', cursor: 'pointer' }} />
           {/* Fleet cap marker */}
@@ -747,8 +837,7 @@ export function RoutePlanner({
 
       <div style={{ display: 'flex', gap: 4 }}>
         <button onClick={onComputeRoute} disabled={!routeFrom || !routeTo}
-          data-tutorial-anchor={tutorialDispatchStep ? 'starmap-route-find' : undefined}
-          className={`legacy-panel-btn ${tutorialDispatchStep ? 'tutorial-breathe relative z-[74]' : ''}`.trim()}
+          className="legacy-panel-btn"
           style={{
             flex: 1, padding: '8px 10px', fontSize: 9, fontWeight: 700,
             '--legacy-border': 'rgba(34,211,238,0.3)',
@@ -758,7 +847,6 @@ export function RoutePlanner({
             '--legacy-hover-bg': 'rgba(8,51,68,0.56)',
             '--legacy-hover-color': '#cffafe',
             '--legacy-hover-shadow': '0 0 12px rgba(34,211,238,0.18)',
-            ...tutorialButtonStyle,
           } as React.CSSProperties}
         >
           Find Route
@@ -771,15 +859,14 @@ export function RoutePlanner({
       </div>
 
       {activeRoute && (
-        <div data-tutorial-anchor={tutorialDispatchStep ? 'starmap-route-summary' : undefined} style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(34,211,238,0.2)', background: 'linear-gradient(180deg, rgba(8,51,68,0.22), rgba(4,6,18,0.88))' }}>
+        <div style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(34,211,238,0.2)', background: 'linear-gradient(180deg, rgba(8,51,68,0.22), rgba(4,6,18,0.88))' }}>
           <div style={{ fontSize: 9, color: '#22d3ee', fontWeight: 700, marginBottom: 8, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Route Summary</div>
 
           {/* Dispatch button */}
           {selectedFleet && (
             <button
               onClick={() => onDispatch(selectedFleet.id)}
-              data-tutorial-anchor={tutorialDispatchStep ? 'starmap-route-dispatch' : undefined}
-              className={`legacy-panel-btn ${tutorialDispatchStep ? 'tutorial-breathe relative z-[74]' : ''}`.trim()}
+              className="legacy-panel-btn"
               style={{
                 width: '100%', padding: '8px 10px', fontSize: 9, fontWeight: 700,
                 '--legacy-border': `${selectedFleetColor}55`,
@@ -791,7 +878,6 @@ export function RoutePlanner({
                 '--legacy-hover-shadow': `0 0 12px ${selectedFleetColor}22`,
                 marginBottom: 8,
                 letterSpacing: '0.06em',
-                boxShadow: tutorialDispatchStep ? '0 0 0 1px rgba(34,211,238,0.16), 0 0 18px rgba(34,211,238,0.16)' : undefined,
               } as React.CSSProperties}
             >
               ▶ Dispatch {selectedFleet.name} →
@@ -839,19 +925,19 @@ export function RoutePlanner({
               {secCount.highsec > 0 && (
                 <div style={{ flex: 1, textAlign: 'center', padding: '2px 4px', borderRadius: 3, background: 'rgba(74,222,128,0.08)', border: '1px solid rgba(74,222,128,0.2)' }}>
                   <div style={{ fontSize: 10, fontWeight: 700, color: '#4ade80' }}>{secCount.highsec}</div>
-                  <div style={{ fontSize: 7, color: '#4ade8066' }}>HIGH</div>
+                  <div style={{ fontSize: 7, color: '#4ade8066' }}>LIT</div>
                 </div>
               )}
               {secCount.lowsec > 0 && (
                 <div style={{ flex: 1, textAlign: 'center', padding: '2px 4px', borderRadius: 3, background: 'rgba(251,146,60,0.08)', border: '1px solid rgba(251,146,60,0.25)' }}>
                   <div style={{ fontSize: 10, fontWeight: 700, color: '#fb923c' }}>{secCount.lowsec}</div>
-                  <div style={{ fontSize: 7, color: '#fb923c66' }}>LOW</div>
+                  <div style={{ fontSize: 7, color: '#fb923c66' }}>DIM</div>
                 </div>
               )}
               {secCount.nullsec > 0 && (
                 <div style={{ flex: 1, textAlign: 'center', padding: '2px 4px', borderRadius: 3, background: 'rgba(248,113,113,0.08)', border: '1px solid rgba(248,113,113,0.25)' }}>
                   <div style={{ fontSize: 10, fontWeight: 700, color: '#f87171' }}>{secCount.nullsec}</div>
-                  <div style={{ fontSize: 7, color: '#f8717166' }}>NULL</div>
+                  <div style={{ fontSize: 7, color: '#f8717166' }}>DARK</div>
                 </div>
               )}
             </div>
@@ -864,7 +950,7 @@ export function RoutePlanner({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginBottom: 8 }}>
             {activeRoute.sectorPath.map((sec, i) => {
               const sysInSector = activeRoute.path.filter(id => {
-                const s = allSystems.find(x => x.id === id);
+                const s = systemById(allSystems, id);
                 if (!s) return false;
                 const ss = systemSector(s);
                 return ss.gx === sec.gx && ss.gy === sec.gy;
@@ -899,7 +985,7 @@ export function RoutePlanner({
           </div>
           <div style={{ fontSize: 8, lineHeight: 1.8, maxHeight: 80, overflowY: 'auto' }}>
             {activeRoute.path.map((id, i) => {
-              const s = allSystems.find(x => x.id === id);
+              const s = systemById(allSystems, id);
               const sec = i > 0 ? activeRoute.legSecurity[i - 1] : undefined;
               const sc = sec === 'nullsec' ? '#f87171' : sec === 'lowsec' ? '#fb923c' : '#64748b';
               return (
@@ -923,7 +1009,7 @@ export function RoutePlanner({
 }
 
 export function StarSystemHoverCard({
-  hover,
+  right,
   sys,
   currentSystem,
   visitedSystems,
@@ -931,8 +1017,9 @@ export function StarSystemHoverCard({
   fleetShips,
   playerFleets,
   operations = null,
+  eventBlock = null,
 }: {
-  hover: HoverPreview;
+  right: string;
   sys: StarSystem;
   currentSystem: StarSystem;
   visitedSystems: Record<string, boolean>;
@@ -940,10 +1027,12 @@ export function StarSystemHoverCard({
   fleetShips: ShipInstance[];
   playerFleets: PlayerFleet[];
   operations?: SystemOperations | null;
+  eventBlock?: ReactNode;
 }) {
   const gameState = useGameStore(s => s.state);
   const isVisited = !!visitedSystems[sys.id];
   const isCurrent = sys.id === currentSystem.id;
+  const charted = isVisited || isCurrent;
   const starColor = STAR_COL[sys.starType] ?? '#fff4e8';
   const belts = sys.bodies.filter(body => body.type === 'asteroid-belt').length;
   const planets = sys.bodies.filter(body => body.type !== 'asteroid-belt' && body.type !== 'moon').length;
@@ -966,17 +1055,13 @@ export function StarSystemHoverCard({
         .slice(0, 2)
     : [];
 
-  let left = hover.x + 18;
-  let top = hover.y - 88;
-  if (left + 260 > window.innerWidth - 260) left = hover.x - 278;
-  if (top < 12) top = 12;
-
   return (
     <div style={{
       position: 'absolute',
-      left,
-      top,
+      right,
+      bottom: 28,
       width: 260,
+      maxHeight: 'calc(100% - 6rem)',
       pointerEvents: 'none',
       background: 'rgba(4,6,22,0.96)',
       border: `1px solid ${starColor}40`,
@@ -996,13 +1081,13 @@ export function StarSystemHoverCard({
       }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 8, color: '#334155', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: 3 }}>
-            {isCurrent ? 'You are here' : isVisited ? 'Visited system' : 'Not visited yet'}
+            {isCurrent ? 'You are here' : isVisited ? 'Visited system' : 'Uncharted'}
           </div>
           <div style={{ fontSize: 12, fontWeight: 700, color: '#f8fafc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {sys.name}
+            {charted ? sys.name : UNCHARTED_SYSTEM_NAME}
           </div>
         </div>
-        <div style={{
+        {charted && <div style={{
           flexShrink: 0,
           fontSize: 9,
           padding: '2px 7px',
@@ -1012,14 +1097,14 @@ export function StarSystemHoverCard({
           background: `${secColor(sys.security)}14`,
         }}>
           {secLabel(sys.security)}
-        </div>
+        </div>}
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px 12px' }}>
         <>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {charted && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 9, color: '#94a3b8', border: '1px solid rgba(51,65,85,0.65)', borderRadius: 999, padding: '2px 7px', background: 'rgba(15,23,42,0.45)' }}>
-                {starTypeGlyph(sys.starType)} {sys.starType}-type
+                {starTypeGlyph(sys.starType)} {starConfigurationLabel(sys)}
               </span>
               {sys.factionId && (
                 <span style={{ fontSize: 9, color: '#22d3ee', border: '1px solid rgba(34,211,238,0.25)', borderRadius: 999, padding: '2px 7px', background: 'rgba(8,51,68,0.18)' }}>
@@ -1031,7 +1116,9 @@ export function StarSystemHoverCard({
                   ⬡ Station
                 </span>
               )}
-            </div>
+            </div>}
+
+            {eventBlock}
 
             {operations && operations.entries.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 8px', borderRadius: 6, background: 'rgba(15,23,42,0.6)', border: '1px solid rgba(51,65,85,0.5)' }}>
@@ -1052,14 +1139,17 @@ export function StarSystemHoverCard({
             )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 14px' }}>
-              {[
+              {(charted ? [
                 ['Distance', `${distLY.toFixed(1)} LY`],
                 ['Bodies', `${sys.bodies.length}`],
                 ['Planets', `${planets}`],
                 ['Belts', `${belts}`],
                 ['Fleets', `${fleetsHere}`],
                 ['Ships', `${shipsHere}`],
-              ].map(([label, value]) => (
+              ] : [
+                ['Distance', `${distLY.toFixed(1)} LY`],
+                ['Fleets', `${fleetsHere}`],
+              ]).map(([label, value]) => (
                 <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                   <span style={{ fontSize: 9, color: '#475569' }}>{label}</span>
                   <span style={{ fontSize: 9, color: '#cbd5e1', fontFamily: 'monospace' }}>{value}</span>
@@ -1069,11 +1159,11 @@ export function StarSystemHoverCard({
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 8, color: '#64748b', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                {isCurrent ? 'Current location' : isVisited ? 'Visited' : 'Visit to see prices and threats'}
+                {isCurrent ? 'Current location' : isVisited ? 'Visited' : 'Send a fleet to chart it'}
               </span>
-              {hasNullOres && (
+              {charted && hasNullOres && (
                 <span style={{ fontSize: 8, color: '#22d3ee', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                  Null Ore Signal
+                  Dark space ore
                 </span>
               )}
               {routeHopIndex >= 0 && (
@@ -1118,7 +1208,7 @@ export function StarSystemHoverCard({
             )}
 
             <div style={{ fontSize: 8, color: '#64748b', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-              Click to inspect · double-click to fly in
+              {charted ? 'Click to inspect · double-click to fly in' : 'Right-click to send a fleet or plan a route'}
             </div>
         </>
       </div>

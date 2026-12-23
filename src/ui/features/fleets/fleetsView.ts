@@ -12,6 +12,7 @@ export const FLEET_STATE_STATUS: Record<FleetState, Status> = {
   transit: 'pending',
   hauling: 'queued',
   mining: 'active',
+  exploring: 'active',
   idle: 'idle',
 };
 
@@ -20,6 +21,7 @@ export const FLEET_STATE_LABEL: Record<FleetState, string> = {
   transit: 'In transit',
   hauling: 'Hauling',
   mining: 'Mining',
+  exploring: 'Exploring',
   idle: 'Idle',
 };
 
@@ -39,7 +41,7 @@ export const ACTIVITY_TONE_STATUS: Record<FleetActivityTone, Status> = {
   slate: 'idle',
 };
 
-/** <summary>Fleet summaries, one activity line per fleet, and corp totals, recomputed once per game tick.</summary> */
+/** <summary>Fleet summaries, one activity line per fleet, and corporation totals, recomputed once per game tick.</summary> */
 export function useFleetsData() {
   const state = useGameStore(s => s.state);
   return useMemo(() => {

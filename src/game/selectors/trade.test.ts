@@ -39,7 +39,7 @@ function withNeighboursVisited(state: GameState, count: number): GameState {
   const reachable = [...getReachableSystems(systems, state.galaxy.currentSystemId, 15)]
     .filter(id => id !== state.galaxy.currentSystemId)
     .slice(0, count);
-  state.galaxy.visitedSystems = { ...state.galaxy.visitedSystems, ...Object.fromEntries(reachable.map(id => [id, true])) };
+  state.galaxy.visitedSystems = { [state.galaxy.currentSystemId]: true, ...Object.fromEntries(reachable.map(id => [id, true])) };
   state.resources['credits'] = 50_000_000;
   return state;
 }
@@ -63,7 +63,7 @@ function route(state: GameState, fromSystemId: string, toSystemId: string): Trad
 }
 
 describe('trade opportunities', () => {
-  it('finds profitable runs to visited systems, ranked by ISK per hour', () => {
+  it('finds profitable runs to visited systems, ranked by marks per hour', () => {
     const state = withNeighboursVisited(fresh(), 8);
     const systems = generateGalaxy(state.galaxy.seed);
     const runs = tradeOpportunities(state, state.galaxy.currentSystemId, null, systems);
@@ -104,6 +104,7 @@ describe('trade opportunities', () => {
 
   it('buying thins stock and lifts the price, then the market restocks and forgets the trade', () => {
     const state = fresh();
+    state.corp.foundedAt = state.lastUpdatedAt - 400 * 3_600_000;
     const systemId = state.galaxy.currentSystemId;
     const goodId = tradeGoodIds(state.systems.market.prices).find(id => getMarketProfile(state, id, systemId).normalStock > 50)!;
     const profile = getMarketProfile(state, goodId, systemId);
@@ -122,7 +123,7 @@ describe('trade opportunities', () => {
   it('never buys more than the market has in stock', () => {
     const state = withNeighboursVisited(fresh(), 2);
     const visited = Object.keys(state.galaxy.visitedSystems).filter(id => id !== state.galaxy.currentSystemId);
-    const tradeRoute = { ...route(state, state.galaxy.currentSystemId, visited[0]), amountPerRun: 500 };
+    const tradeRoute = { ...route(state, state.galaxy.currentSystemId, visited[0]), amountPerRun: 500, autoPause: false };
     state.systems.fleet.tradeRoutes = [tradeRoute];
     state.systems.fleet.fleets[tradeRoute.fleetId].currentSystemId = state.galaxy.currentSystemId;
     state.galaxy.marketStock = { [tradeRoute.fromSystemId]: { [tradeRoute.resourceId]: { units: 3.5, at: state.lastUpdatedAt } } };
@@ -161,7 +162,7 @@ describe('trade opportunities', () => {
     expect(meanGap(far)).toBeGreaterThan(meanGap(near));
   });
 
-  it('only tints systems the corp has visited', () => {
+  it('only tints systems the corporation has visited', () => {
     const state = withNeighboursVisited(fresh(), 3);
     const leans = priceLeanBySystem(state, tradeGoodIds(state.systems.market.prices)[0], generateGalaxy(state.galaxy.seed));
     expect(Object.keys(leans).sort()).toEqual(Object.keys(state.galaxy.visitedSystems).sort());
@@ -318,7 +319,7 @@ describe('connected production', () => {
 });
 
 describe('market size', () => {
-  it('puts small outposts in null-sec and big hubs in high-sec', async () => {
+  it('puts small outposts in Dark space and big hubs in Lit space', async () => {
     const { marketSize, marketTier } = await import('@/game/systems/market/marketStock');
     const state = createInitialState();
     const systems = generateGalaxy(state.galaxy.seed);
@@ -331,7 +332,7 @@ describe('market size', () => {
     expect(highsec.every(size => marketTier(size) !== 'outpost')).toBe(true);
   });
 
-  it('prices cheap goods to the hundredth of an ISK', async () => {
+  it('prices cheap goods to the hundredth of an marks', async () => {
     const { clampLocalPrice } = await import('@/game/systems/market/marketStock');
     expect(clampLocalPrice(5, 4.3456)).toBe(4.35);
     expect(clampLocalPrice(5, 1)).toBe(3);

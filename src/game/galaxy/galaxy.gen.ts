@@ -5,9 +5,9 @@
  * except the player's visit flags and depletion overrides in GalaxyState.
  *
  * Design notes:
- * - 120 systems spread across a normalised [0,1]² galaxy grid
- * - System 0 ("home") is fixed — New Aether, highsec, G-type star
- * - Star types determine security tier and ore body prevalence
+ * - 4,000 systems laid out by galaxyLayout.ts in regions, constellations and corridors
+ * - System 0 ("home") is fixed — Firstlamp, Lit space, G-type star, in the core region
+ * - Security comes from civilisation's reach in the layout; star types only set looks
  * - Each system has 2–7 celestial bodies; asteroid belts carry ore templates
  * - Belt IDs map to the same belt-template IDs in mining.config so the mining
  *   system can gate them by skill without any changes to that system
@@ -18,20 +18,19 @@ import type { FactionId } from '@/types/faction.types';
 import {
   mulberry32, childSeed, randInt, randFloat, randPick, randWeighted,
 } from '@/game/utils/prng';
-import { REGION_NAMES, NULL_REGION_NAME } from '@/game/systems/factions/faction.config';
+import { REGION_NAMES, NULL_REGION_NAME, UNCLAIMED_REGION_NAMES } from '@/game/systems/factions/faction.config';
+import { systemById } from '@/game/galaxy/jumpGraph';
+import { DEFAULT_GALAXY_LAYOUT, generateGalaxyLayout, type BorderPermeability, type BorderRelation, type GalaxyLayout, type RegionCharacter } from '@/game/galaxy/galaxyLayout';
 
 // ─── Configuration ─────────────────────────────────────────────────────────
 
-export const GALAXY_SYSTEM_COUNT = 400;
+export const GALAXY_SYSTEM_COUNT = DEFAULT_GALAXY_LAYOUT.systemCount;
 
-/** Number of sector grid columns/rows (8×8 = 64 sectors). */
-export const SECTOR_GRID_SIZE = 8;
+/** Number of sector grid columns/rows (16×16 = 256 sectors). */
+export const SECTOR_GRID_SIZE = 16;
 
 /** Galaxy width in light-years (1 galaxy unit = GALAXY_WIDTH_LY). */
-export const GALAXY_WIDTH_LY = 200;
-
-/** Minimum jump distance to prevent over-clustering. */
-const MIN_SYSTEM_SPACING = 0.024;
+export const GALAXY_WIDTH_LY = DEFAULT_GALAXY_LAYOUT.widthLY;
 
 // ─── Star type metadata ────────────────────────────────────────────────────
 
@@ -105,8 +104,8 @@ function bodyColor(rng: () => number, type: BodyType): string {
 
 const NAME_PREFIXES = [
   'Aether', 'Vela', 'Pyrax', 'Nova', 'Zeta', 'Keth', 'Sol', 'Eris',
-  'Nyx', 'Arkon', 'Cygni', 'Lyra', 'Drakon', 'Velar', 'Omex', 'Tharsis',
-  'Korvan', 'Iridus', 'Xanthis', 'Pell', 'Rixa', 'Turax', 'Braxis',
+  'Nyx', 'Orrin', 'Cygni', 'Lyra', 'Drakon', 'Velar', 'Omex', 'Tharsis',
+  'Korvan', 'Iridus', 'Xanthis', 'Pell', 'Rixa', 'Turax', 'Brennis',
   'Myron', 'Vorena', 'Helion', 'Sindra', 'Kalar', 'Zondra', 'Arix',
   'Helix', 'Cetus', 'Ulrix', 'Pharon', 'Vanos', 'Kyris', 'Delphi',
   'Ixara', 'Thorun', 'Pyroth', 'Velkan', 'Noval', 'Soran', 'Aquila',
@@ -120,13 +119,13 @@ const NAME_SUFFIXES = [
   'Major', 'Ultima', 'Proxima', 'Secundus', 'Tertius',
   'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII',
   'A', 'B', 'C', 'Core', 'Reach', 'Deep', 'Void',
-  'Expanse', 'Station', 'Gate', 'Passage', 'Junction',
-  'Point', 'Relay', 'Bastion', 'Drift', 'Frontier',
+  'Expanse', 'Landing', 'Shoal', 'Passage', 'Junction',
+  'Point', 'Ford', 'Bastion', 'Drift', 'Frontier',
   'Haven', 'Nexus', 'Hold', 'Verge', 'Crossing',
 ];
 
 function generateSystemName(rng: () => number, index: number): string {
-  if (index === 0) return 'New Aether';
+  if (index === 0) return 'Firstlamp';
   const prefix = randPick(rng, NAME_PREFIXES);
   const suffix = randPick(rng, NAME_SUFFIXES);
   return `${prefix} ${suffix}`;
@@ -136,149 +135,121 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 // ─── Position generation ──────────────────────────────────────────────────
 
-const POSITION_CACHE = new Map<string, Array<{ x: number; y: number; z: number }>>();
 const GALAXY_CACHE = new Map<number, StarSystem[]>();
+const LAYOUT_CACHE = new Map<number, GalaxyLayout>();
+const REGION_CACHE = new Map<number, GalaxyRegion[]>();
 const GALAXY_CACHE_LIMIT = 4;
 
+function remember<T>(cache: Map<number, T>, seed: number, value: T): T {
+  if (cache.size >= GALAXY_CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(seed, value);
+  return value;
+}
+
 function rememberGalaxy(seed: number, systems: StarSystem[]): StarSystem[] {
-  if (GALAXY_CACHE.size >= GALAXY_CACHE_LIMIT) {
-    const oldest = GALAXY_CACHE.keys().next().value;
-    if (oldest !== undefined) GALAXY_CACHE.delete(oldest);
-  }
-  GALAXY_CACHE.set(seed, systems);
-  return systems;
+  return remember(GALAXY_CACHE, seed, systems);
 }
 
 /**
- * Generates galaxy positions using a jittered Poisson-disc–inspired approach:
- * partition [0,1]² into a grid, jitter within each cell, then shuffle.
- * Ensures no two systems are closer than MIN_SYSTEM_SPACING.
- * Z coordinates are generated independently to give galactic elevation spread.
+ * <summary>The generated shape of a seed's galaxy: regions, constellations, corridors and each system's place and security. Cached per seed.</summary>
+ * <param name="seed">The galaxy seed.</param>
+ * <returns>The layout, with home first.</returns>
  */
-export function generateGalaxyPositions(seed: number, count: number): Array<{ x: number; y: number; z: number }> {
-  const key = `${seed}:${count}`;
-  const cached = POSITION_CACHE.get(key);
+export function galaxyLayout(seed: number): GalaxyLayout {
+  return LAYOUT_CACHE.get(seed) ?? remember(LAYOUT_CACHE, seed, generateGalaxyLayout(seed));
+}
+
+/**
+ * <summary>Every system's position, in index order, with the home system first. Height above the galactic plane is in z.</summary>
+ * <param name="seed">The galaxy seed.</param>
+ * <returns>Normalised positions.</returns>
+ */
+export function generateGalaxyPositions(seed: number): Array<{ x: number; y: number; z: number }> {
+  return galaxyLayout(seed).systems.map(({ x, y, z }) => ({ x, y, z }));
+}
+
+
+/** <summary>The name of the core region, where the home system sits.</summary> */
+export const HOME_REGION_NAME = REGION_NAMES.concordat[0];
+
+/** <summary>One named region of the galaxy, with the faction that holds it and where its systems gather on the map.</summary> */
+export interface GalaxyRegion {
+  index: number;
+  name: string;
+  /** <summary>The faction that holds the region, or null for unclaimed territory.</summary> */
+  factionId: FactionId | null;
+  character: RegionCharacter;
+  /** <summary>The average position of the region's systems, in normalised galaxy units.</summary> */
+  x: number;
+  y: number;
+  z: number;
+  systemCount: number;
+  /** <summary>The regions whose border with this one can be crossed somewhere.</summary> */
+  neighbours: number[];
+  /** <summary>Every region this one borders, how the holders regard each other, and how freely ships may cross.</summary> */
+  borders: Array<{ region: number; permeability: BorderPermeability; relation: BorderRelation; hazard: boolean; crossings: number }>;
+}
+
+
+/**
+ * <summary>The galaxy's named regions, in layout order with the core first. Each region has a different name and is held by one faction or none.</summary>
+ * <param name="seed">The galaxy seed.</param>
+ * <returns>The regions.</returns>
+ */
+export function galaxyRegions(seed: number): GalaxyRegion[] {
+  const cached = REGION_CACHE.get(seed);
   if (cached) return cached;
-  if (POSITION_CACHE.size >= GALAXY_CACHE_LIMIT) {
-    const oldest = POSITION_CACHE.keys().next().value;
-    if (oldest !== undefined) POSITION_CACHE.delete(oldest);
+  const layout = galaxyLayout(seed);
+  const rng = mulberry32(childSeed(seed, 0x2e610a));
+  const used = new Set<string>([HOME_REGION_NAME]);
+  const sums = layout.regions.map(() => ({ x: 0, y: 0, z: 0, count: 0 }));
+  for (const system of layout.systems) {
+    const sum = sums[system.region];
+    sum.x += system.x; sum.y += system.y; sum.z += system.z; sum.count++;
   }
-  const positions = computeGalaxyPositions(seed, count);
-  POSITION_CACHE.set(key, positions);
-  return positions;
+  const regions = layout.regions.map((region): GalaxyRegion => {
+    const factionId = region.owner as FactionId | null;
+    let name = HOME_REGION_NAME;
+    if (region.index !== 0) {
+      const names = factionId ? REGION_NAMES[factionId] : UNCLAIMED_REGION_NAMES;
+      const free = names.filter(candidate => !used.has(candidate));
+      name = free.length ? randPick(rng, free) : `${randPick(rng, names)} ${ROMAN[region.index % ROMAN.length]}`;
+      used.add(name);
+    }
+    const sum = sums[region.index];
+    const count = Math.max(1, sum.count);
+    return {
+      index: region.index,
+      name,
+      factionId,
+      character: region.character,
+      x: sum.x / count,
+      y: sum.y / count,
+      z: sum.z / count,
+      systemCount: sum.count,
+      neighbours: layout.regionLinks.filter(link => link.includes(region.index)).map(([a, b]) => (a === region.index ? b : a)),
+      borders: layout.borders.filter(border => border.regions.includes(region.index)).map(border => ({
+        region: border.regions[0] === region.index ? border.regions[1] : border.regions[0],
+        permeability: border.permeability,
+        relation: border.relation,
+        hazard: border.hazard,
+        crossings: border.crossings.length,
+      })),
+    };
+  });
+  return remember(REGION_CACHE, seed, regions);
 }
 
-function computeGalaxyPositions(seed: number, count: number): Array<{ x: number; y: number; z: number }> {
-  const rng = mulberry32(seed ^ 0xdeadbeef);
-  const positions: Array<{ x: number; y: number; z: number }> = [];
+const UNCLAIMED_NULL_SHARE: Record<RegionCharacter, number> = { core: 0, heartland: 0, frontier: 0.5, remote: 0.6 };
 
-  // Home system always at galactic-plane centre
-  positions.push({ x: 0.5, y: 0.5, z: 0.5 });
-
-  // Separate Z RNG so XY spacing logic is identical to previous version
-  const zRng = mulberry32(seed ^ 0xf00dcafe);
-
-  let attempts = 0;
-  while (positions.length < count && attempts < count * 50) {
-    attempts++;
-    const x = randFloat(rng, 0.03, 0.97);
-    const y = randFloat(rng, 0.03, 0.97);
-    const tooClose = positions.some(p => {
-      const dx = p.x - x, dy = p.y - y;
-      return Math.sqrt(dx * dx + dy * dy) < MIN_SYSTEM_SPACING;
-    });
-    // Z is Gaussian-ish: mostly near the galactic plane (0.5) with tails
-    const z = Math.max(0.05, Math.min(0.95, 0.5 + (randFloat(zRng, -1, 1) * 0.28)));
-    if (!tooClose) positions.push({ x, y, z });
-  }
-
-  // Pad with random if we ran out of attempts
-  while (positions.length < count) {
-    const z = Math.max(0.05, Math.min(0.95, 0.5 + (randFloat(zRng, -1, 1) * 0.28)));
-    positions.push({ x: randFloat(rng, 0.03, 0.97), y: randFloat(rng, 0.03, 0.97), z });
-  }
-
-  return positions;
-}
-
-// ─── System generation ────────────────────────────────────────────────────
-
-// ─── Radial security + faction assignment ─────────────────────────────────
-
-/**
- * Compute security tier from radial distance from galactic centre (0.5, 0.5).
- * Extreme star types (black-hole, neutron) always force nullsec.
- */
-function radialSecurity(
-  rng: () => number,
-  dist: number,
-  starType: StarType,
-): SystemSecurity {
-  // Exotic objects are always dangerous regardless of location
-  if (starType === 'black-hole') return 'nullsec';
-  if (starType === 'neutron') return rng() < 0.88 ? 'nullsec' : 'lowsec';
-
-  // Add some geographic jitter so boundaries aren't razor-sharp
-  const jitter = randFloat(rng, -0.07, 0.07);
-  const d = Math.max(0, dist + jitter);
-
-  if (d < 0.28) {
-    const r = rng();
-    if (r < 0.72) return 'highsec';
-    if (r < 0.92) return 'lowsec';
-    return 'nullsec';
-  } else if (d < 0.46) {
-    const r = rng();
-    if (r < 0.32) return 'highsec';
-    if (r < 0.70) return 'lowsec';
-    return 'nullsec';
-  } else {
-    const r = rng();
-    if (r < 0.10) return 'highsec';
-    if (r < 0.28) return 'lowsec';
-    return 'nullsec';
-  }
-}
-
-/**
- * Assign a faction to a system based on its radial distance from the core.
- * Returns null for unclaimed/contested systems.
- */
-function assignFaction(rng: () => number, dist: number): FactionId | null {
-  const r = rng();
-  if (dist < 0.22) {
-    // Core — Concordat dominant
-    if (r < 0.65) return 'concordat';
-    if (r < 0.82) return 'covenant';
-    if (r < 0.89) return 'veldris';
-    return null;
-  } else if (dist < 0.36) {
-    // Transition zone around the core
-    if (r < 0.30) return 'concordat';
-    if (r < 0.58) return 'veldris';
-    if (r < 0.76) return 'covenant';
-    if (r < 0.82) return 'syndicate';
-    return null;
-  } else if (dist < 0.50) {
-    // Mid-fringe — Veldris and Syndicate compete
-    if (r < 0.38) return 'veldris';
-    if (r < 0.62) return 'syndicate';
-    if (r < 0.77) return 'covenant';
-    if (r < 0.82) return 'concordat';
-    return null;
-  } else {
-    // Deep fringe — Syndicate dominant, Covenant nomads, mostly unclaimed
-    if (r < 0.52) return 'syndicate';
-    if (r < 0.67) return 'covenant';
-    return null;
-  }
-}
-
-/** Pick a region name deterministically for a faction + numeric hash. */
-function pickRegionName(rng: () => number, factionId: FactionId | null): string {
-  if (!factionId) return NULL_REGION_NAME;
-  const names = REGION_NAMES[factionId];
-  return names[Math.floor(rng() * names.length)];
+function systemFaction(globalSeed: number, region: GalaxyRegion, security: SystemSecurity, constellation: number): FactionId | null {
+  if (!region.factionId) return null;
+  if (security !== 'nullsec') return region.factionId;
+  const roll = mulberry32(childSeed(globalSeed, 0x51a7 + constellation * 7919))();
+  return roll < UNCLAIMED_NULL_SHARE[region.character] ? null : region.factionId;
 }
 
 // ─── Station probability per faction ──────────────────────────────────────
@@ -289,32 +260,39 @@ const STATION_PROBABILITY: Record<FactionId, number> = {
   covenant:  0.45,
 };
 
-/** Generate a single star system from the global seed and its index. */
-export function generateSystem(
-  globalSeed: number,
-  index: number,
-  x: number,
-  y: number,
-  z = 0.5,
-): StarSystem {
-  const rng = mulberry32(childSeed(globalSeed, index * 31337 + 17));
+/** <summary>Where a system sits in the galaxy layout and what the layout decided about it.</summary> */
+export interface SystemPlacement {
+  x: number;
+  y: number;
+  z: number;
+  security: SystemSecurity;
+  region: GalaxyRegion;
+  constellation: number;
+  /** <summary>Neighbouring regions this system's region does not share an open border with.</summary> */
+  restrictedBorders: readonly number[];
+  /** <summary>Systems across a restricted border that this system may still jump to.</summary> */
+  crossings: readonly string[];
+}
 
-  // ── Home system is always fixed ──────────────────────────────────────
+/**
+ * <summary>Generates one star system from the global seed, its index and its place in the galaxy layout.</summary>
+ * <param name="globalSeed">The galaxy seed.</param>
+ * <param name="index">The system's index; 0 is always the home system.</param>
+ * <param name="placement">Where the system sits, its security, and its region and constellation.</param>
+ * <returns>The system.</returns>
+ */
+export function generateSystem(globalSeed: number, index: number, placement: SystemPlacement): StarSystem {
+  const rng = mulberry32(childSeed(globalSeed, index * 31337 + 17));
+  const { x, y, z, security, region, constellation, restrictedBorders, crossings } = placement;
+
   if (index === 0) {
-    return buildHomeSystem(x, y, z);
+    return buildHomeSystem(x, y, z, region, constellation, restrictedBorders, crossings);
   }
 
   const starType: StarType = randWeighted(rng, STAR_TYPE_POOL);
   const meta = STAR_META[starType];
-
-  // Radial distance from galactic centre [0,1] — drives security + faction
-  const dx = x - 0.5, dy = y - 0.5;
-  const dist = Math.sqrt(dx * dx + dy * dy);
-
-  const security: SystemSecurity = radialSecurity(rng, dist, starType);
-  const factionId: FactionId | null = assignFaction(rng, dist);
-
-  const regionName = pickRegionName(rng, factionId);
+  const factionId = systemFaction(globalSeed, region, security, constellation);
+  const regionName = region.name;
 
   // Station: only faction-claimed systems can have a station
   const hasStation = factionId !== null && rng() < STATION_PROBABILITY[factionId];
@@ -337,14 +315,18 @@ export function generateSystem(
     factionId,
     stationId,
     regionName,
+    regionIndex: region.index,
+    constellationIndex: constellation,
+    restrictedBorders,
+    crossings,
   };
 }
 
-/** The home system is always the same — New Aether, highsec, G-type. */
-function buildHomeSystem(x: number, y: number, z = 0.5): StarSystem {
+/** The home system is always the same — Firstlamp, Lit space, G-type, in the core region. */
+function buildHomeSystem(x: number, y: number, z: number, region: GalaxyRegion, constellation: number, restrictedBorders: readonly number[], crossings: readonly string[]): StarSystem {
   return {
     id: 'home',
-    name: 'New Aether',
+    name: 'Firstlamp',
     x, y, z,
     starType: 'G',
     security: 'highsec',
@@ -352,11 +334,15 @@ function buildHomeSystem(x: number, y: number, z = 0.5): StarSystem {
     starSize: STAR_META.G.size,
     factionId: 'concordat',
     stationId: 'station-home',
-    regionName: 'Aether Reach',
+    regionName: region.name,
+    regionIndex: region.index,
+    constellationIndex: constellation,
+    restrictedBorders,
+    crossings,
     bodies: [
       {
         id: 'home-planet-1',
-        name: 'New Aether I',
+        name: 'Firstlamp I',
         type: 'rocky',
         size: 14,
         color: '#c8a878',
@@ -367,7 +353,7 @@ function buildHomeSystem(x: number, y: number, z = 0.5): StarSystem {
       },
       {
         id: 'home-belt-1',
-        name: 'New Aether Belt Alpha',
+        name: 'Firstlamp Belt Alpha',
         type: 'asteroid-belt',
         size: 6,
         color: '#a08858',
@@ -378,7 +364,7 @@ function buildHomeSystem(x: number, y: number, z = 0.5): StarSystem {
       },
       {
         id: 'home-planet-2',
-        name: 'New Aether II',
+        name: 'Firstlamp II',
         type: 'gas-giant',
         size: 22,
         color: '#e8c060',
@@ -389,7 +375,7 @@ function buildHomeSystem(x: number, y: number, z = 0.5): StarSystem {
       },
       {
         id: 'home-belt-2',
-        name: 'New Aether Belt Beta',
+        name: 'Firstlamp Belt Beta',
         type: 'asteroid-belt',
         size: 5,
         color: '#907858',
@@ -400,7 +386,7 @@ function buildHomeSystem(x: number, y: number, z = 0.5): StarSystem {
       },
       {
         id: 'home-planet-3',
-        name: 'New Aether III',
+        name: 'Firstlamp III',
         type: 'water-world',
         size: 13,
         color: '#4090d8',
@@ -530,23 +516,73 @@ function shuffled<T>(rng: () => number, arr: T[]): T[] {
 
 // ─── Galaxy-level helpers ──────────────────────────────────────────────────
 
+const NO_CROSSINGS: readonly string[] = [];
+const NO_BORDERS: readonly number[] = [];
+
+/**
+ * <summary>The id of the system at an index: 'home' for the first, 'sys-N' for the rest.</summary>
+ * <param name="index">The system's index.</param>
+ * <returns>The system id.</returns>
+ */
+export function systemIdAt(index: number): string {
+  return index === 0 ? 'home' : `sys-${index}`;
+}
+
 /** Full generated galaxy (all systems), cached per seed. Callers must treat the returned array and systems as read-only. */
 export function generateGalaxy(seed: number): StarSystem[] {
   const cached = GALAXY_CACHE.get(seed);
   if (cached) return cached;
-  const positions = generateGalaxyPositions(seed, GALAXY_SYSTEM_COUNT);
-  return rememberGalaxy(seed, positions.map((pos, i) => generateSystem(seed, i, pos.x, pos.y, pos.z)));
+  const layout = galaxyLayout(seed);
+  const regions = galaxyRegions(seed);
+  const restricted = regions.map(region => region.borders.filter(border => border.permeability !== 'open').map(border => border.region));
+  const crossings = layout.systems.map((): string[] => []);
+  for (const border of layout.borders) {
+    for (const [i, j] of border.crossings) {
+      crossings[i].push(systemIdAt(j));
+      crossings[j].push(systemIdAt(i));
+    }
+  }
+  return rememberGalaxy(seed, withUniqueNames(layout.systems.map((placed, i) => generateSystem(seed, i, {
+    x: placed.x, y: placed.y, z: placed.z, security: placed.security, region: regions[placed.region], constellation: placed.constellation,
+    restrictedBorders: restricted[placed.region],
+    crossings: crossings[i].length ? crossings[i] : NO_CROSSINGS,
+  }))));
 }
 
-/** Get a single system by numeric index from the cached galaxy. Out-of-range indexes fall back to a system at the galactic centre. */
+/**
+ * <summary>Gives every system a different name. A repeated name gets a catalogue number, such as "Xanthis Gamma-2", and its planets and belts are renamed to match.</summary>
+ * <param name="systems">The generated systems, in index order.</param>
+ * <returns>The same systems, with repeats renamed.</returns>
+ */
+function withUniqueNames(systems: StarSystem[]): StarSystem[] {
+  const seen = new Map<string, number>();
+  return systems.map(system => {
+    const count = (seen.get(system.name) ?? 0) + 1;
+    seen.set(system.name, count);
+    if (count === 1) return system;
+    let name = `${system.name}-${count}`;
+    while (seen.has(name)) name = `${name}b`;
+    seen.set(name, 1);
+    const oldName = system.name;
+    return {
+      ...system,
+      name,
+      bodies: system.bodies.map(body => (body.name.startsWith(oldName) ? { ...body, name: name + body.name.slice(oldName.length) } : body)),
+    };
+  });
+}
+
+/** Get a single system by numeric index from the cached galaxy. Out-of-range indexes fall back to an unclaimed Dark system at the centre of the map. */
 export function getSystemByIndex(seed: number, index: number): StarSystem {
   const system = generateGalaxy(seed)[index];
   if (system) return system;
-  return generateSystem(seed, index, 0.5, 0.5, 0.5);
+  return generateSystem(seed, index, { x: 0.5, y: 0.5, z: 0.5, security: 'nullsec', region: galaxyRegions(seed)[0], constellation: -1, restrictedBorders: NO_BORDERS, crossings: NO_CROSSINGS });
 }
 
 /** Get a system by ID ('home' returns index 0, 'sys-N' returns index N). */
 export function getSystemById(seed: number, id: string): StarSystem {
+  const known = systemById(generateGalaxy(seed), id);
+  if (known) return known;
   const index = id === 'home' ? 0 : parseInt(id.replace('sys-', ''), 10);
   return getSystemByIndex(seed, isNaN(index) ? 0 : index);
 }
@@ -588,6 +624,7 @@ export function buildSectors(systems: StarSystem[]): GalacticSector[] {
 
   // First pass: accumulate counts and faction tallies
   const factionCounts = new Map<string, Map<FactionId, number>>();
+  const regionCounts = new Map<string, Map<string, number>>();
 
   for (const sys of systems) {
     const { gx, gy } = systemSector(sys);
@@ -602,7 +639,10 @@ export function buildSectors(systems: StarSystem[]): GalacticSector[] {
         dominantFactionId: null,
       });
       factionCounts.set(id, new Map());
+      regionCounts.set(id, new Map());
     }
+    const regions = regionCounts.get(id)!;
+    regions.set(sys.regionName, (regions.get(sys.regionName) ?? 0) + 1);
     const sector = map.get(id)!;
     sector.systemIds.push(sys.id);
     sector.systemCount++;
@@ -629,12 +669,9 @@ export function buildSectors(systems: StarSystem[]): GalacticSector[] {
       if (cnt > bestCount) { bestCount = cnt; best = fid; }
     }
     sector.dominantFactionId = best;
-    // Region name comes from the dominant faction; ties fall back to NULL_REGION_NAME
-    if (best) {
-      const names = REGION_NAMES[best];
-      // Stable index from sector grid position
-      const nameIdx = (sector.gridX * 3 + sector.gridY * 7) % names.length;
-      sector.regionName = names[nameIdx];
+    let bestRegion = 0;
+    for (const [name, cnt] of regionCounts.get(id)!.entries()) {
+      if (cnt > bestRegion) { bestRegion = cnt; sector.regionName = name; }
     }
   }
 

@@ -4,7 +4,7 @@ import {
   ActionButton,
   CloseIcon,
   Dropdown,
-  HullGlyph,
+  HullArt,
   IconButton,
   Inspector,
   ListRow,
@@ -60,15 +60,15 @@ export default function PrimitiveGallery() {
             <p className="text-ui-sm text-ink-muted">ui-sm 13px secondary</p>
             <p className="text-ui-xs text-ink-subtle">ui-xs 12px meta</p>
             <p className="text-ui-2xs uppercase tracking-wider text-ink-subtle">ui-2xs 11px label</p>
-            <p className="font-num text-ui-lg tabular-nums text-ink-strong">1,234,567.89 ISK</p>
+            <p className="font-num text-ui-lg tabular-nums text-ink-strong">1,234,567.89 mk</p>
           </div>
         </Swatch>
 
         <Swatch title="Hulls and trends">
           <div className="grid grid-cols-4 gap-3">
-            {HULLS.map((shipClass, index) => (
+            {HULLS.map(shipClass => (
               <figure key={shipClass} className="m-0 flex flex-col items-center gap-1">
-                <HullGlyph shipClass={shipClass} status={STATUSES[index % STATUSES.length]} size={48} scaled />
+                <HullArt shipClass={shipClass} width={96} />
                 <figcaption className="text-ui-2xs text-ink-subtle">{hullLabel(shipClass)}</figcaption>
               </figure>
             ))}
@@ -98,6 +98,7 @@ export default function PrimitiveGallery() {
 
         <Swatch title="Buttons">
           <div className="flex flex-wrap items-center gap-2">
+            <ActionButton tone="solid">Buy</ActionButton>
             <ActionButton tone="primary">Dispatch</ActionButton>
             <ActionButton>Assign</ActionButton>
             <ActionButton tone="ghost">Back</ActionButton>
@@ -145,15 +146,15 @@ export default function PrimitiveGallery() {
             <Meter value={0.92} status="pending" label="Storage" showValue size="md" />
             <Meter value={0.3} status="queued" label="Queued" showValue />
             <Timer endsAt={startedAt + 95_000} durationSeconds={120} label="Mining cycle" />
-            <Timer endsAt={startedAt + 7_500_000} durationSeconds={9_000} label="Skill training" status="queued" />
+            <Timer endsAt={startedAt + 7_500_000} durationSeconds={9_000} label="Pilot training" status="queued" />
             <Timer endsAt={startedAt - 1_000} durationSeconds={60} label="Finished job" />
           </div>
         </Swatch>
 
         <Swatch title="Stats">
           <dl className="grid grid-cols-3 gap-4">
-            <Stat label="Credits" value="5.0K" meta="ISK" />
-            <Stat label="Income" value={formatRate(12.44)} tone="positive" meta="ISK" />
+            <Stat label="Credits" value="5.0K" meta="mk" />
+            <Stat label="Income" value={formatRate(12.44)} tone="positive" meta="mk" />
             <Stat label="Storage" value="92%" tone="warning" meta="near cap" />
           </dl>
         </Swatch>
@@ -163,7 +164,7 @@ export default function PrimitiveGallery() {
           <SectionLabel trailing="3">Wings</SectionLabel>
           <ListRow
             title="Wing 1 · Venture"
-            subtitle="Mining · New Aether belt 2"
+            subtitle="Mining · Firstlamp belt 2"
             status="active"
             value="68%"
             selected={selected === 'wing-1'}
@@ -183,8 +184,8 @@ export default function PrimitiveGallery() {
 
         <Inspector
           eyebrow="System"
-          title="New Aether"
-          status={<StatusChip status="done">High-sec</StatusChip>}
+          title="Firstlamp"
+          status={<StatusChip status="done">Lit space</StatusChip>}
           onClose={() => undefined}
           footer={<><ActionButton tone="primary">Set route</ActionButton><ActionButton>Open system</ActionButton></>}
           className="h-[22rem]"

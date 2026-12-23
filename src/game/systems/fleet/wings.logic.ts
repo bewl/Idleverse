@@ -2,7 +2,6 @@ import type { GameState, PlayerFleet, FleetWing, ShipInstance, PilotInstance } f
 import type { FleetOrder, RouteSecurityFilter } from '@/types/faction.types';
 import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
 import {
-  BASE_SHIP_CARGO_M3,
   computeHaulOffloadSeconds,
   HAULER_TRANSFER_HULL_BONUS_PER_MULTIPLIER,
   MAX_HAULER_TRANSFER_HULL_BONUS,
@@ -12,6 +11,8 @@ import { generateGalaxy } from '@/game/galaxy/galaxy.gen';
 import { calcWarpDuration } from '@/game/galaxy/travel.logic';
 import { getCombinedCommanderBonus } from './commander.logic';
 import { getShipTransitWarpMultiplier, setShipActivity } from './fleet.logic';
+import { shipCargoM3, type CargoSkills } from './shipSkills';
+import { systemById } from '@/game/galaxy/jumpGraph';
 
 // ─── Cargo capacity ────────────────────────────────────────────────────────
 
@@ -23,12 +24,9 @@ export function getWingCargoCapacity(
   wing: FleetWing,
   ships: Record<string, ShipInstance>,
   cargoBonus = 0,
+  skills?: CargoSkills,
 ): number {
-  return wing.shipIds.reduce((sum, sid) => {
-    const ship = ships[sid];
-    const hull = ship ? HULL_DEFINITIONS[ship.shipDefinitionId] : null;
-    return sum + (hull ? BASE_SHIP_CARGO_M3 * hull.baseCargoMultiplier : 0);
-  }, 0) * (1 + cargoBonus);
+  return wing.shipIds.reduce((sum, sid) => sum + shipCargoM3(ships[sid], skills), 0) * (1 + cargoBonus);
 }
 
 export function getWingCargoUsed(wing: FleetWing): number {
@@ -45,22 +43,20 @@ export function getFleetStorageCapacity(
   fleet: PlayerFleet,
   ships: Record<string, ShipInstance>,
   pilots?: Record<string, PilotInstance>,
+  modifiers?: Record<string, number>,
 ): number {
+  const skills: CargoSkills | undefined = pilots && modifiers ? { pilots, modifiers } : undefined;
   const haulingWings = getHaulingWings(fleet);
   if (haulingWings.length > 0) {
     return haulingWings.reduce((sum, wing) => {
       const cargoBonus = pilots
         ? getCombinedCommanderBonus(pilots, fleet, wing, 'commander-cargo-capacity')
         : 0;
-      return sum + getWingCargoCapacity(wing, ships, cargoBonus);
+      return sum + getWingCargoCapacity(wing, ships, cargoBonus, skills);
     }, 0);
   }
 
-  return fleet.shipIds.reduce((sum, sid) => {
-    const ship = ships[sid];
-    const hull = ship ? HULL_DEFINITIONS[ship.shipDefinitionId] : null;
-    return sum + (hull ? BASE_SHIP_CARGO_M3 * hull.baseCargoMultiplier : 0);
-  }, 0);
+  return fleet.shipIds.reduce((sum, sid) => sum + shipCargoM3(ships[sid], skills), 0);
 }
 
 export function getWingCargoTotals(fleet: PlayerFleet): Record<string, number> {
@@ -300,8 +296,8 @@ function getShipLegDurationSeconds(
   currentLeg: number,
   galaxy: ReturnType<typeof generateGalaxy>,
 ): number {
-  const fromSystem = galaxy.find(system => system.id === route[currentLeg]);
-  const toSystem = galaxy.find(system => system.id === route[currentLeg + 1]);
+  const fromSystem = systemById(galaxy, route[currentLeg]);
+  const toSystem = systemById(galaxy, route[currentLeg + 1]);
   if (!fromSystem || !toSystem) return 1;
   return calcWarpDuration(state, fromSystem, toSystem, getShipTransitWarpMultiplier(state, ship, fleet, getWingByShipId(fleet, ship.id)));
 }
@@ -309,7 +305,7 @@ function getShipLegDurationSeconds(
 // ─── Dispatch ──────────────────────────────────────────────────────────────
 
 /**
- * Dispatch a fleet's hauling wing (+ optional escort) to Corp HQ.
+ * Dispatch a fleet's hauling wing (+ optional escort) to HQ.
  * Issues individual FleetOrders so only dispatched ships travel while
  * mining ships remain at the fleet's current system. The trip departs at
  * departedAtMs, which defaults to the state's game time.
@@ -379,6 +375,7 @@ export function dispatchHaulerWing(
           haulingOriginSystemId: fromSystem,
           hqOffloadStartedAt: null,
           recentTransitArrival: null,
+          ladenPath: route.path,
         }
       : w,
   );
@@ -400,8 +397,8 @@ export function dispatchHaulerWing(
 
 /**
  * Called each tick after fleet orders advance.
- * When all dispatched wing ships have arrived at Corp HQ:
- *   1. Dumps the hauling wing cargoHold to corp resources.
+ * When all dispatched wing ships have arrived at HQ:
+ *   1. Dumps the hauling wing cargoHold to corporation resources.
  *   2. Issues return FleetOrders to send ships back to their origin.
  * Returns updated GameState or null if conditions are not met.
  */

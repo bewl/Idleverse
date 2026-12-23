@@ -7,7 +7,7 @@ export const NORMAL_STOCK_HOURS = 2;
 /** <summary>How strongly price answers to stock: price scales with (normal stock ÷ stock) to this power.</summary> */
 export const STOCK_PRICE_ELASTICITY = 0.5;
 
-/** <summary>Sets how many units a market moves per hour; cheaper goods move more units, pricier goods more ISK.</summary> */
+/** <summary>Sets how many units a market moves per hour; cheaper goods move more units, pricier goods more marks.</summary> */
 export const MARKET_THROUGHPUT_FACTOR = 450_000;
 
 /** <summary>Local prices never fall below this share of the base price.</summary> */
@@ -33,14 +33,26 @@ export const HUB_FROM = 1.1;
 /** <summary>How big a system's market is: an outpost a single ship can sway, a town, or a hub that takes a fleet to move.</summary> */
 export type MarketTier = 'outpost' | 'town' | 'hub';
 
+const marketSizes = new Map<number, Map<string, number>>();
+const SIZES_FOR_SEEDS = 4;
+
 /**
- * <summary>A system's market size, the multiplier on how many units its markets move. Safe space holds the big hubs; low-sec and null-sec hold smaller towns and outposts. Sizes spread evenly on a log scale within each security band, fixed for a galaxy seed.</summary>
- * <returns>From 0.08 for the smallest null-sec outpost to 2.2 for the largest high-sec hub.</returns>
+ * <summary>A system's market size, the multiplier on how many units its markets move. Safe space holds the big hubs; Dim space and Dark space hold smaller towns and outposts. Sizes spread evenly on a log scale within each security band, fixed for a galaxy seed.</summary>
+ * <returns>From 0.08 for the smallest Dark space outpost to 2.2 for the largest Lit space hub.</returns>
  */
 export function marketSize(galaxySeed: number, systemId: string): number {
-  const system = getSystemById(galaxySeed, systemId);
-  const [smallest, largest] = MARKET_SIZE_RANGE[system.security];
-  return smallest * Math.pow(largest / smallest, hashUnit(galaxySeed, systemId, 'market-size'));
+  let sizes = marketSizes.get(galaxySeed);
+  if (!sizes) {
+    if (marketSizes.size >= SIZES_FOR_SEEDS) marketSizes.clear();
+    marketSizes.set(galaxySeed, sizes = new Map());
+  }
+  let size = sizes.get(systemId);
+  if (size === undefined) {
+    const [smallest, largest] = MARKET_SIZE_RANGE[getSystemById(galaxySeed, systemId).security];
+    size = smallest * Math.pow(largest / smallest, hashUnit(galaxySeed, systemId, 'market-size'));
+    sizes.set(systemId, size);
+  }
+  return size;
 }
 
 /** <summary>The tier a market size falls in.</summary> */
@@ -91,15 +103,15 @@ function recoveryPerHour(profile: MarketProfile, units: number, target: number):
 }
 
 /**
- * <summary>Units on hand now. A market nobody has traded holds its target stock; after a trade, production refills a shortfall and use drains a surplus, both easing back toward the target.</summary>
+ * <summary>Units on hand now. A market nobody has traded holds its target stock; after a trade, the market sits off its target by what the trade moved, and production refills a shortfall and use drains a surplus, both easing back toward the target. A target that moves after the trade, as when a market event begins, moves the stock with it.</summary>
  * <param name="entry">The stock recorded at the last trade, or undefined when the market has not been traded.</param>
- * <param name="target">The stock the market settles at: its normal stock, shifted when local industry is short of or flush with inputs.</param>
+ * <param name="target">The stock the market settles at: its normal stock, shifted when local industry is short of or flush with inputs or a market event is under way.</param>
  */
 export function stockAt(profile: MarketProfile, entry: MarketStockEntry | undefined, nowMs: number, target: number = profile.normalStock): number {
   if (!entry) return target;
   const hours = Math.max(0, nowMs - entry.at) / 3_600_000;
-  const gap = entry.units - target;
-  return target + gap * Math.exp(-recoveryPerHour(profile, entry.units, target) * hours);
+  const gap = entry.units - (entry.target ?? target);
+  return Math.max(0, target + gap * Math.exp(-recoveryPerHour(profile, target + gap, target) * hours));
 }
 
 /**
@@ -112,12 +124,14 @@ export function stockPriceFactor(stockShare: number): number {
   return Math.pow(stockShare, -STOCK_PRICE_ELASTICITY);
 }
 
-/** <summary>Keeps a raw local price within the floor and cap around the base price, rounded to the hundredth of an ISK so cheap goods keep fine price steps.</summary> */
-export function clampLocalPrice(basePrice: number, raw: number): number {
-  return roundToCents(Math.max(basePrice * PRICE_FLOOR_FACTOR, Math.min(basePrice * PRICE_CAP_FACTOR, raw)));
+/** <summary>Keeps a raw local price within the floor and cap around the base price, rounded to the hundredth of an marks so cheap goods keep fine price steps.</summary>
+ * <param name="span">How far prices swing from base, as a share.</param>
+ */
+export function clampLocalPrice(basePrice: number, raw: number, span: number = PRICE_CAP_FACTOR - 1): number {
+  return roundToCents(Math.max(basePrice * (1 - span), Math.min(basePrice * (1 + span), raw)));
 }
 
-/** <summary>Rounds an ISK amount to the hundredth of an ISK.</summary> */
+/** <summary>Rounds an marks amount to the hundredth of an marks.</summary> */
 export function roundToCents(amount: number): number {
   return Math.round(amount * 100) / 100;
 }
@@ -145,7 +159,7 @@ export function recordStockTrade(
       ...galaxy.marketStock,
       [systemId]: {
         ...(galaxy.marketStock?.[systemId] ?? {}),
-        [resourceId]: { units, at: nowMs },
+        [resourceId]: { units, at: nowMs, target },
       },
     },
   };

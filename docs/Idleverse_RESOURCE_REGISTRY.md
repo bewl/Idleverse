@@ -22,18 +22,18 @@ Idleverse resources follow a five-tier production chain.
 
 | Tier | Category | Examples | Produced By |
 |---|---|---|---|
-| Tier 1 | Raw Ore | Ferrock, Corite, Arkonite | Asteroid belt mining |
-| Tier 2 | Minerals | Ferrite, Silite, Morphite | Reprocessing ore |
-| Tier 3 | Components / Modules / Datacores | Hull Plate, Tracking Computer I, Datacores | Manufacturing or NPC loot |
+| Tier 1 | Raw Ore | Ferrock, Corite, Brightspar | Asteroid belt mining |
+| Tier 2 | Minerals | Ferrite, Silite, Shiftglass | Reprocessing ore |
+| Tier 3 | Components / Modules / Research cores | Hull Plate, Fire Control, Research cores | Manufacturing or NPC loot |
 | Tier 4 | Ships | Frigate, Hauler, Destroyer | Manufacturing components |
-| Tier 5 | T2 Components / T2 Ships / Strategic Infrastructure | Advanced Hull Plate, Assault Frigate, POS Core | T2 manufacturing |
-| T0 | Currency | ISK (credits) | NPC market sales |
+| Tier 5 | Advanced Components / Advanced Ships / Strategic Infrastructure | Advanced Hull Plate, Assault Frigate, Outpost Core | Advanced manufacturing |
+| T0 | Currency | marks (credits) | NPC market sales |
 
 ---
 
 # Currency
 
-### ISK (`credits`)
+### marks (`credits`)
 The universal unit of exchange. Earned by selling resources or ships to the NPC market.
 Used for: market purchases, pilot payroll, future trade route operations.
 
@@ -43,34 +43,34 @@ Used for: market purchases, pilot payroll, future trade route operations.
 
 Ores are extracted from asteroid belts. Yield rates and belt availability depend on system security tier.
 
-## Highsec Ores (available from the start)
+## Lit space Ores (available from the start)
 
 | Resource ID | Name | Belt |
 |---|---|---|
-| `ferrock` | Ferrock | Highsec |
-| `corite` | Corite | Highsec |
-| `silisite` | Silisite | Highsec |
-| `platonite` | Platonite | Highsec |
+| `ferrock` | Ferrock | Lit space |
+| `corite` | Corite | Lit space |
+| `silisite` | Silisite | Lit space |
+| `platonite` | Platonite | Lit space |
 
 *Require: no skill gating — available by default.*
 
-## Lowsec Ores (Advanced Mining I required)
+## Dim space Ores (Advanced Mining I required)
 
 | Resource ID | Name | Belt |
 |---|---|---|
-| `darkstone` | Darkstone | Lowsec |
-| `hematite` | Hematite | Lowsec |
-| `voidite` | Voidite | Lowsec |
-| `ionite` | Ionite | Lowsec |
+| `darkstone` | Darkstone | Dim space |
+| `hematite` | Hematite | Dim space |
+| `voidite` | Voidite | Dim space |
+| `ionite` | Ionite | Dim space |
 
 *Require: Advanced Mining L1 unlock.*
 
-## Nullsec Ores (Advanced Mining III required)
+## Dark space Ores (Advanced Mining III required)
 
 | Resource ID | Name | Belt |
 |---|---|---|
-| `arkonite` | Arkonite | Nullsec |
-| `crokitite` | Crokitite | Nullsec |
+| `arkonite` | Brightspar | Dark space |
+| `crokitite` | Anvilstone | Dark space |
 
 *Require: Advanced Mining L3 unlock. Highest yield, most dangerous space.*
 
@@ -82,17 +82,17 @@ Minerals are produced by reprocessing raw ores. They are the building block of a
 
 | Resource ID | Name | Notes |
 |---|---|---|
-| `ferrite` | Ferrite | Common base mineral from highsec ores |
-| `silite` | Silite | Common base mineral from highsec ores |
+| `ferrite` | Ferrite | Common base mineral from Lit space ores |
+| `silite` | Silite | Common base mineral from Lit space ores |
 | `vexirite` | Vexirite | Mid-tier mineral from diversified ore mix |
-| `isorium` | Isorium | Mid-tier mineral from lowsec ores |
-| `noxium` | Noxium | Mid-tier mineral from lowsec ores |
+| `isorium` | Galvium | Mid-tier mineral from Dim space ores |
+| `noxium` | Cindrium | Mid-tier mineral from Dim space ores |
 | `fluxite` | Fluxite | Conductive midgame mineral from Ionite; used in cruiser electronics and reactors |
-| `zyridium` | Zyridium | Rare mineral, primarily from lowsec/nullsec ores |
-| `megacite` | Megacite | Rare mineral from nullsec ores |
-| `voidsteel` | Voidsteel | Premium mineral, nullsec exclusive; used in T1 advanced recipes |
-| `morphite` | Morphite | Advanced nullsec mineral; required for T2 manufacturing |
-| `zydrine` | Zydrine | Advanced nullsec mineral; required for T2 manufacturing |
+| `zyridium` | Lucidite | Rare mineral, primarily from Dim space/Dark space ores |
+| `megacite` | Osmirite | Rare mineral from Dark space ores |
+| `voidsteel` | Voidsteel | Premium mineral, Dark space exclusive; used in Standard advanced recipes |
+| `morphite` | Shiftglass | Advanced Dark space mineral; required for Advanced manufacturing |
+| `zydrine` | Greenglass | Advanced Dark space mineral; required for Advanced manufacturing |
 
 ---
 
@@ -106,7 +106,7 @@ Components are crafted in the Manufacturing queue from minerals. They are consum
 | `thruster-node` | Thruster Node | Ship construction; propulsion systems |
 | `condenser-coil` | Condenser Coil | Ship construction; energy management |
 | `sensor-cluster` | Sensor Cluster | Ship construction; requires Electronics II |
-| `mining-laser` | Mining Laser | Ship construction; dedicated mining component |
+| `mining-laser` | Laser Core | Ship construction; dedicated mining component |
 | `shield-emitter` | Shield Emitter | Ship construction; requires Electronics I |
 | `armor-honeycomb` | Armor Honeycomb | Cruiser armor bands and defensive module subframes |
 | `reactor-lattice` | Reactor Lattice | Cruiser power routing and high-draw combat modules |
@@ -120,34 +120,34 @@ Modules are built through Manufacturing, stored in the normal resource inventory
 
 | Resource ID | Name | Slot | Notes |
 |---|---|---|---|
-| `mining-laser-i` | Mining Laser I | High | Entry mining fitting |
-| `mining-laser-ii` | Mining Laser II | High | Higher-yield mining fitting |
-| `salvager-i` | Salvager I | High | Utility salvage fitting |
-| `missile-launcher-i` | Missile Launcher I | High | Baseline combat weapon fitting |
-| `shield-extender-i` | Shield Extender I | Mid | Defensive buffer fitting |
-| `warp-scrambler-i` | Warp Scrambler I | Mid | Interdiction fitting |
-| `survey-scanner-i` | Survey Scanner I | Mid | Belt intel fitting |
-| `cargo-scanner-i` | Cargo Scanner I | Mid | Cargo inspection fitting |
-| `scan-pinpointing-i` | Scan Pinpointing Array I | Mid | Exploration scan-strength fitting |
-| `warp-tuner-i` | Warp Tuner I | Mid | Transit-speed fitting |
-| `tracking-computer-i` | Tracking Computer I | Mid | Cruiser-era combat targeting fitting |
-| `tracking-computer-ii` | Tracking Computer II | Mid | Higher-grade cruiser combat targeting fitting |
-| `cargo-expander-i` | Cargo Expander I | Low | Basic logistics fitting |
-| `cargo-expander-ii` | Cargo Expander II | Low | Improved logistics fitting |
-| `mining-upgrade-i` | Mining Upgrade I | Low | Passive mining yield fitting |
-| `hull-reinforcement-i` | Hull Reinforcement I | Low | Passive hull survivability fitting |
+| `mining-laser-i` | Cutting Beam | High | Entry mining fitting |
+| `mining-laser-ii` | Heavy Cutting Beam | High | Higher-yield mining fitting |
+| `salvager-i` | Salvager | High | Utility salvage fitting |
+| `missile-launcher-i` | Missile Launcher | High | Baseline combat weapon fitting |
+| `shield-extender-i` | Reserve Shield | Mid | Defensive buffer fitting |
+| `warp-scrambler-i` | Drive Jammer | Mid | Interdiction fitting |
+| `survey-scanner-i` | Survey Scanner | Mid | Belt intel fitting |
+| `cargo-scanner-i` | Signal Filter | Mid | Cargo inspection fitting |
+| `scan-pinpointing-i` | Narrow-Beam Array | Mid | Exploration scan-strength fitting |
+| `warp-tuner-i` | Warp Tuner | Mid | Transit-speed fitting |
+| `tracking-computer-i` | Fire Control | Mid | Cruiser-era combat targeting fitting |
+| `tracking-computer-ii` | Heavy Fire Control | Mid | Higher-grade cruiser combat targeting fitting |
+| `cargo-expander-i` | Cargo Racks | Low | Basic logistics fitting |
+| `cargo-expander-ii` | Heavy Cargo Racks | Low | Improved logistics fitting |
+| `mining-upgrade-i` | Ore Sorter | Low | Passive mining yield fitting |
+| `hull-reinforcement-i` | Hull Bracing | Low | Passive hull survivability fitting |
 
 ---
 
-# Tier 3 – Datacores
+# Tier 3 – Research cores
 
-Datacores are rare loot resources obtained from NPC combat. They are consumed by the blueprint research queue to level up BPOs.
+Research cores are rare loot resources obtained from NPC combat. They are consumed by the blueprint research queue to level up BPOs.
 
 | Resource ID | Name | Source | Used For |
 |---|---|---|---|
-| `datacore-mechanical` | Mechanical Engineering Core | Lowsec pirate loot | Research industrial/component blueprints |
-| `datacore-electronic` | Electronic Systems Core | Nullsec pirate loot | Research sensor/electronics blueprints |
-| `datacore-starship` | Starship Engineering Core | Faction raid loot | Research advanced hull/ship blueprints |
+| `datacore-mechanical` | Machine Core | Dim space pirate loot | Research industrial/component blueprints |
+| `datacore-electronic` | Signal Core | Dark space pirate loot | Research sensor/electronics blueprints |
+| `datacore-starship` | Hull Core | Faction raid loot | Research advanced hull/ship blueprints |
 
 ---
 
@@ -157,11 +157,11 @@ Premium reward items are not part of the flat `resources` dictionary. They are s
 
 | Item ID | Name | Rarity | Source | Notes |
 |---|---|---|---|---|
-| `syndicate-signal-fragment` | Syndicate Signal Fragment | Uncommon | Lowsec/nullsec Syndicate combat | Stackable collectible |
-| `ghost-signal-array` | Ghost Signal Array | Epic | Syndicate elite combat drops | Prototype module item |
-| `veldris-blood-seal` | Veldris Blood Seal | Uncommon | Lowsec/nullsec Veldris combat | Stackable collectible |
-| `marauder-overdrive-injector` | Marauder Overdrive Injector | Epic | Veldris elite combat drops | Prototype module item |
-| `encrypted-doctrine-shard` | Encrypted Doctrine Shard | Rare | Shared first-pass combat pools | Stackable research collectible |
+| `syndicate-signal-fragment` | Cartel Signal Fragment | Uncommon | Dim space/Dark space Cartel combat | Stackable collectible |
+| `ghost-signal-array` | Ghost Signal Array | Epic | Cartel elite combat drops | Prototype module item |
+| `veldris-blood-seal` | Veldris Blood Seal | Uncommon | Dim space/Dark space Veldris combat | Stackable collectible |
+| `marauder-overdrive-injector` | Raider Overdrive | Epic | Veldris elite combat drops | Prototype module item |
+| `encrypted-doctrine-shard` | Captured Battle Plan | Rare | Shared first-pass combat pools | Stackable research collectible |
 
 ---
 
@@ -172,7 +172,7 @@ Ships are the end products of manufacturing. Each manufactured ship spawns a `Sh
 | Resource ID | Name | Hull Class | Required Pilot Skill |
 |---|---|---|---|
 | `ship-shuttle` | Shuttle | `shuttle` | None |
-| `ship-frigate` | Frigate | `frigate` | Spaceship Command I |
+| `ship-frigate` | Frigate | `frigate` | Ship Handling I |
 | `ship-mining-frigate` | Mining Frigate | `mining-frigate` | Mining Frigate I |
 | `ship-hauler` | Hauler | `hauler` | Industrial I |
 | `ship-destroyer` | Destroyer | `destroyer` | Destroyer I |
@@ -183,28 +183,28 @@ Ships are not stacked in inventory. Each manufactured ship creates one unique `S
 
 ---
 
-# Tier 5 – T2 Components
+# Tier 5 – Advanced Components
 
-Advanced manufactured components crafted from morphite, zydrine, and T1 components. Required for T2 ship manufacturing and consumed by T2 BPCs.
+Advanced manufactured components crafted from shiftglass, greenglass, and Standard components. Required for Advanced ship manufacturing and consumed by Advanced blueprint copies.
 
 | Resource ID | Name | Notes |
 |---|---|---|
-| `advanced-hull-plate` | Advanced Hull Plate | T2 ship construction; requires morphite + hull-plate |
-| `advanced-thruster-node` | Advanced Thruster Node | T2 ship construction; requires zydrine + thruster-node |
-| `advanced-condenser-coil` | Advanced Condenser Coil | T2 ship construction; requires morphite + zydrine + condenser-coil |
-| `pos-core` | POS Core | Manufactured strategic structure core; consumed to deploy a player outpost and establish an independent Corp HQ |
+| `advanced-hull-plate` | Advanced Hull Plate | Advanced ship construction; requires shiftglass + hull-plate |
+| `advanced-thruster-node` | Advanced Thruster Node | Advanced ship construction; requires greenglass + thruster-node |
+| `advanced-condenser-coil` | Advanced Condenser Coil | Advanced ship construction; requires shiftglass + greenglass + condenser-coil |
+| `pos-core` | Outpost Core | Manufactured strategic structure core; consumed to deploy a player outpost and establish an independent HQ |
 
 ---
 
-# Tier 5 – T2 Ships
+# Tier 5 – Advanced Ships
 
-Tech 2 ships manufactured using T2 components and a T2 BPC (Blueprint Copy). Represent mid-game progression pinnacles — 40–60% stronger per stat than equivalent T1 hulls.
+Advanced ships manufactured using Advanced components and a Advanced blueprint copies (Blueprint Copy). Represent mid-game progression pinnacles — 40–60% stronger per stat than equivalent Standard hulls.
 
 | Resource ID | Name | Hull Class | Prerequisites |
 |---|---|---|---|
-| `ship-assault-frigate` | Assault Frigate | `frigate` | T2 BPC + Advanced Industry L1 |
-| `ship-covert-ops` | Covert Ops | `frigate` | T2 BPC + Advanced Industry L1 |
-| `ship-command-destroyer` | Command Destroyer | `destroyer` | T2 BPC + Advanced Industry L1 |
+| `ship-assault-frigate` | Assault Frigate | `frigate` | Advanced blueprint copies + Advanced Industry L1 |
+| `ship-covert-ops` | Covert Ops | `frigate` | Advanced blueprint copies + Advanced Industry L1 |
+| `ship-command-destroyer` | Command Destroyer | `destroyer` | Advanced blueprint copies + Advanced Industry L1 |
 
 ---
 
@@ -216,26 +216,26 @@ Tech 2 ships manufactured using T2 components and a T2 BPC (Blueprint Copy). Rep
 Asteroid Belts
   └─ Raw Ore (Tier 1)
        └─ Reprocessing
-            └─ Minerals (Tier 2)  [+ morphite/zydrine for T2]
-                 └─ Manufacturing (T1 recipes)
+            └─ Minerals (Tier 2)  [+ shiftglass/greenglass for Advanced]
+                 └─ Manufacturing (Standard recipes)
                       └─ Components (Tier 3)
                       └─ Modules (Tier 3)
                            └─ Ship fitting inventory and role specialization
-                      └─ Manufacturing (T1 ship recipes)
-                           └─ T1 Ships (Tier 4)
-                           └─ Manufacturing (T2 recipes, requires T2 BPC)
-                                ├─ T2 Components (Tier 5)
-                                └─ T2 Ships (Tier 5)
+                      └─ Manufacturing (Standard ship recipes)
+                           └─ Standard Ships (Tier 4)
+                           └─ Manufacturing (Advanced recipes, requires Advanced blueprint copies)
+                                ├─ Advanced Components (Tier 5)
+                                └─ Advanced Ships (Tier 5)
                       └─ Strategic infrastructure recipe
-                           └─ POS Core (Tier 5)
+                           └─ Outpost Core (Tier 5)
                                 └─ System deployment
-                                     └─ Player Outpost / Corp HQ
+                                     └─ Player Outpost / HQ
 NPC Combat Loot
-  └─ Datacores (Tier 3)
+  └─ Research cores (Tier 3)
        └─ Blueprint Research Queue
-            └─ BPO level up → T2 BPO at level 5
+            └─ BPO level up → Advanced BPO at level 5
                  └─ Blueprint Copy → BPC
-                      └─ T2 Manufacturing (consumed per job)
+                      └─ Advanced Manufacturing (consumed per job)
   └─ Premium Reward Items
        └─ Reward Inventory (`systems.rewards.inventory`)
             ├─ Collectible chase items
@@ -252,10 +252,10 @@ Minerals → Hull Plate (T3)
      OR: Ship idles → passive repair at ~1.5% hull integrity per minute
 ```
 
-## ISK Flow
+## marks Flow
 
 ```
-Minerals / Components / Ships → NPC Market → ISK
+Minerals / Components / Ships → NPC Market → marks
   └─ Used for: pilot payroll, future trade route purchases, structure costs
 ```
 
@@ -270,7 +270,7 @@ When adding new resources to Idleverse:
 - assign a unique lowercase hyphenated `id` matching resource registry convention
 - place it in a clear tier with a clear production source
 - ensure it feeds at least one downstream recipe or system
-- use EVE-inspired technological naming (e.g. `voidsteel`, `zyridium`)
+- follow the naming rules in the content guidelines (e.g. Voidsteel, Shiftglass, Greenglass)
 - register it in `src/game/resources/resourceRegistry.ts`
 
 ### Avoid

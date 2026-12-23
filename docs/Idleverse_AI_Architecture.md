@@ -93,10 +93,10 @@ src/
     hooks/          — useResourceRates and other computed hooks
     notifications/  — notification aggregation, inbox entry builders, toast policy
     offline/        — offline progress catch-up calculation
+    paths/          — path ranks, contracts, hunts, surveys, partners, designs and region charters (System 18)
     persistence/    — save/load, migration, serialization
     prestige/       — stub (Phase 7)
     progression/    — unlock checks, milestone tracking
-    |               tutorialSequence.ts for save-backed onboarding step definitions
     resources/      — resourceRegistry.ts, formatters
     systems/
       combat/       — combat.logic.ts, combat.tick.ts
@@ -108,14 +108,15 @@ src/
       |               fleet.orders.ts, fleet.gen.ts, pilot.logic.ts,
       |               exploration.logic.ts, wings.logic.ts
       manufacturing/ — manufacturing.config.ts, manufacturing.logic.ts (T1 + T2 + research)
-      market/       — market.config.ts, market.logic.ts (dynamic pricing, remote buy quotes, trade routes)
+      market/       — market.config.ts, market.logic.ts (dynamic pricing, buy quotes, trade routes),
+      |               stationGoods.ts (goods waiting at stations), freight.logic.ts (fleet pickups, couriers)
       mining/       — mining.config.ts, mining.logic.ts, mining.tick.ts
       project/      — stub
       reprocessing/ — reprocessing.logic.ts
       rewards/      — rewardRegistry.ts, rewardEngine.ts, rewardTypes.ts
       research/     — implemented in manufacturing/manufacturing.logic.ts (Phase 3 done)
-      skills/       — skills.config.ts, skills.logic.ts
     utils/          — seeded RNG, math helpers
+  game/licences/    — what marks open: licences.config.ts, licences.logic.ts, focusLicences.ts, corpBase.ts (starting bonuses)
   stores/
     gameStore.ts    — Zustand store (all actions, selectors)
     initialState.ts — factory defaults for a new game
@@ -126,13 +127,13 @@ src/
     faction.types.ts — factions, FleetOrder timed-leg transit state
     combat.types.ts  — CombatOrder, NpcGroupDef, CombatLogEntry
   ui/
-    components/     — shared UI primitives (GameTooltip, GameDropdown, NavTag, SystemUnlockCard, NotificationCenter, TutorialOverlay)
+    components/     — shared UI primitives (GameTooltip, GameDropdown, SystemUnlockCard, NotificationCenter)
     dev/            — DevPanel (cheat/debug panel), PrimitiveGallery (DEV-only, open with ?gallery)
     effects/        — StarField, StarfieldBackground
     features/fleets/ — FleetsPanel (docked Fleets panel), FleetList, FleetDetail, legacy/FleetLegacy (bridge to the old fleet components)
     inspector/      — inspector content for system, belt, fleet and station targets (InspectorTargetView renders one target through the Inspector frame)
     hooks/          — viewport and device-capability helpers for responsive panel layouts, useRateHistory (session-only rate samples for sparklines)
-    primitives/     — command UI building blocks (Panel, ListRow, StatusDot, Meter, Timer, ActionButton, Segmented, Sheet, Inspector, HullGlyph, Sparkline) and format helpers
+    primitives/     — command UI building blocks (Panel, ListRow, StatusDot, Meter, Timer, ActionButton, Segmented, Sheet, Inspector, HullArt, GoodArt, PlaceArt, ArtPicture, Sparkline), hullPictures, goodPictures and placePictures (which rendered picture to show for a ship class, a good or a building) and format helpers. `ArtRef` names a picture as a hull, a good or a place, and `ArtPicture` draws it. Each screen maps its own rows to an `ArtRef`: `hq/hqArt.ts`, `shell/activityArt.ts`, `licences/licencePictures.ts`, `founding/focusPlace.ts` and, for the canvas chart in the System view, `chartArt.ts`
     scene/galaxy/   — GalaxyScene (the Galaxy scale), GalaxyGridView (canvas renderer), mapControls (FilterPanel, RoutePlanner, StarSystemHoverCard), galaxyMap.model (types and pure helpers)
     shell/          — CommandShell (map-centric shell): TopBar, CreditsReadout, SceneLayer, DockRail, DockPanel, ActivityRail, SettingsMenu, NotificationLayer, OfflineSummaryBanner, dockConfig
     panels/
@@ -142,8 +143,6 @@ src/
       MiningPanel.tsx
       OverviewPanel.tsx
       ReprocessingPanel.tsx
-      SkillsPanel.tsx
-        SystemSceneCanvas.tsx
       SystemPanel.tsx
 ```
 
@@ -157,11 +156,29 @@ src/
 
     `CommandShell` (in `ui/shell`) replaced `GameLayout` and the seven-tab bottom navigation as part of the Map-Centric Command UI Overhaul. A scene (Galaxy, System, or HQ) is always on screen behind a top bar, a left dock rail, and the activity rail on the right. Other panels open from the dock as a wide panel over the scene; on phone widths the rail becomes a bottom tab bar and the dock panel fills the screen. Responsive layout branching should happen from shared viewport hooks in `ui/hooks`, not by reintroducing panel-local shell assumptions.
 
-    `SystemPanel` now splits into a presentation shell plus a dedicated `SystemSceneCanvas` renderer. The panel still owns browsing state, selected-body state, anomaly mode, docking/POS actions, mining-assignment detail, and the derivation of local convoy contacts, while the new canvas owns constrained orbit camera controls, hit-testing, and scene rendering for bodies, fleets, and local structures. Arrival presentation is now simulation-backed: fleets and hauling wings record `recentTransitArrival` snapshots in save-backed state, and the canvas only consumes that state instead of inventing arrival previews on its own. The renderer now fills the scene shell by explicit parent-bounds positioning instead of relying on flex sizing from the outer panel, which keeps the compact System view from collapsing to a partial-height canvas. This keeps the operational logic in the panel while isolating the camera-heavy rendering path into its own file.
+    The System scale lives in `ui/scene/system`. `SystemView` owns the selection, list and cards; `useSystemChart` derives what is shown; `SystemChart` owns the canvas, camera and input; `chartModel`, `chartCamera` and `chartPaint` are plain modules with tests.
 
-    The responsive shell for `SystemPanel` now follows the same mobile-first rule as `StarMapPanel`: desktop keeps the fixed inspector rail, while compact or coarse-pointer layouts keep the scene primary and move inspector content into a slide-up sheet. Hover-only scene intel is treated as desktop behavior; compact layouts rely on tap selection and pinned fleet/body state instead. The compact scene overlay itself now collapses its top intel pills into a reduced top-right stacked column so canvas telemetry stays readable without covering the scene on phone widths. Touch input now mirrors the Galaxy Map interaction model inside `SystemSceneCanvas`: one-finger drag orbits the scene, two-finger gestures handle pan plus pinch zoom, and tap selection replaces cursor hover. Visual rendering in the System scene is now more camera-sensitive as well: planets, belts, the central star, local fleet markers, convoy markers, and structure markers scale with projected depth, while hit targets keep their previous readability floor so touch usability does not collapse when the camera zooms out. The `Anomalies` tab stays in the same panel slice, but its scanner controls and action buttons reflow into a narrow-safe single-column command surface rather than trying to preserve desktop row density.
+    `ui/scene/zoomLink.ts` joins the galaxy and system canvases into one zoom. Exactly one map owns the camera (`zoomLink.owner`). The owner sends its camera to the other map on every frame, converted so the star sits at the same place on screen, and hands over at `CROSS_IN` or `CROSS_OUT`. `SceneLayer` keeps the galaxy mounted under the system, and mounts the system over the galaxy while `uiStore.openSystemId` is set. The galaxy skips drawing while a system hides it completely.
 
 ### Folder Intent
+
+#### `game/history`
+What the corporation earned, spent and did, saved in the optional `GameState.history`.
+
+- `ledger.ts`: every payment and charge goes through `payIsk` or `noteIsk`, which name its source. Runs, fights, events and records are noted here too.
+- `history.tick.ts`: `payWages` charges pilots, and `recordTick` closes a stretch every 5 minutes and rolls older ones into hours and days. `runTick` calls both, so offline time is recorded like live play.
+- `window.ts`: reads the history back for any period.
+
+#### `ui/features/hq`
+HQ is for review. It gives no orders; its links only open the map or another panel.
+
+- `model/` turns `GameState` and a period into plain page data (`HqPage`: tiles, charts, tables). It holds no React, and `pages.test.ts` opens every page on several states.
+- `model/nav.ts` lists the sections and views and resolves a path such as `['fleets', 'fleet:<id>']` to a page. The path lives in `uiStore`; `openHq(path)` goes to any page.
+- `HqPageView` draws any page, so a new page needs a model function and a line in `nav.ts`.
+- Layouts follow the width of the HQ frame (container rules in `index.css`), not the window, because a docked panel can sit beside it.
+- Charts come from `ui/primitives/charts`, with one shared hover box (`ChartTipLayer`).
+
+Tests run at a fixed date (`src/testClock.ts`, set in `vitest.config.ts`). Type check the app with `npx tsc --noEmit -p tsconfig.app.json`; the root `tsconfig.json` checks no files by itself.
 
 #### `game/core`
 Shared engine-level logic.
@@ -180,7 +197,7 @@ Client-only procedural audio runtime.
 Files:
 
 - `audioManager.ts` — lazy `AudioContext` bootstrap, master gain, muted-state handling, synth helpers for soft sci-fi cues
-- `soundEvents.ts` — semantic wrappers (`playUiNavigate`, `playUiSave`, `playManufacturingComplete`, `playSkillAdvance`) used by UI and store code
+- `soundEvents.ts` — semantic wrappers (`playUiNavigate`, `playUiSave`, `playManufacturingComplete`) used by UI and store code
 
 Audio is intentionally generated in code for the first pass: no asset pipeline, no music system, and no per-action spam. The runtime now uses small per-event variant pools plus very tight micro-randomization (timing, detune, filter, gain) so repeat cues stay dynamic without sounding like obviously different alternate takes. Settings live in persistent `GameSettings` as `audioEnabled` and `masterVolume`.
 
@@ -207,6 +224,9 @@ game/systems/mining/
   mining.logic.ts
   mining.selectors.ts
 ```
+
+#### `game/paths`
+Ranks in the four paths and everything they open. `tickPaths` runs once near the end of each tick and compares the state before and after it to count work toward rank goals, so other systems don't report to it. The rest of the game asks `charter.rules.ts`, `signal.rules.ts` and `bound.ts` what a region or a good allows, rather than working it out from `GameState.paths`. Offers, leaders and strongholds come from the seed and the clock, which keeps offline catch-up the same as live play.
 
 #### `game/progression`
 Unlocks, milestones, research, and account progression rules.
@@ -250,7 +270,6 @@ Key components:
 
 - `GameTooltip.tsx` — behavioral tooltip shell + `TT.*` composable content primitives
 - `GameDropdown.tsx` — behavioral dropdown shell for searchable, filterable, portal-rendered option pickers
-- `NavTag.tsx` — content-aware navigation chip (entity type → panel routing)
 - `StatTooltip.tsx` — modifier breakdown tooltip (wraps GameTooltip)
 - `UpgradeCard.tsx`, `ProgressBar.tsx`, `FlairProgressBar.tsx` — panel building blocks
 
@@ -273,9 +292,9 @@ Visual-only components with no game logic (e.g., `StarField.tsx`).
 
 The top-level shell (`CommandShell.tsx`), mounted by `App.tsx`. Zones:
 
-- `TopBar`: corp name, credits and net ISK/s (`CreditsReadout`), the Galaxy / System / HQ scale switch, inbox drawer button, dev toggle, settings menu, save.
-- `SceneLayer`: the persistent scene. Galaxy renders `GalaxyScene` (`ui/scene/galaxy`) and stays mounted while hidden so its camera survives scale switches; System renders `SystemPanel`; HQ renders `OverviewPanel` until a dedicated HQ view exists.
-- `DockRail` and `DockPanel`: dock items and their panels are declared in `dockConfig.ts` and filtered by unlock keys. A dock item with several unlocked panels (Industry: Mining, Refining, Manufacturing) shows them as tabs in the dock header.
+- `TopBar`: cash in full digits, with net worth on hover (`CreditsReadout`), the Galaxy / System scale switch (neither is selected while HQ is open), inbox drawer button, dev toggle, settings menu, save.
+- `SceneLayer`: the persistent scene. Galaxy renders `GalaxyScene` (`ui/scene/galaxy`) and stays mounted while hidden so its camera survives scale switches; System renders `SystemView`, over the galaxy while the camera is between the two; HQ renders `HqView` (`ui/features/hq`).
+- `DockRail` and `DockPanel`: HQ comes first in the rail and opens the HQ scene; pressing it again returns to the HQ front page. The other dock items and their panels are declared in `dockConfig.ts` and filtered by unlock keys. A dock item with several unlocked panels (Industry: Mining, Refining, Manufacturing) shows them as tabs in the dock header.
 - `ActivityRail` sits on the right on tablet and desktop widths: needs-attention items, every running timer (from `selectRunningTimers`), and fleet hold meters. Rows navigate to the owning panel or inspect the system or fleet. It starts open on desktop and collapsed below that; on phone the top bar shows a running-count button that opens the same content as a bottom sheet. `useActivitySnapshot` derives all three lists once per tick.
 - `NotificationLayer` (inbox drawer and toasts) and `OfflineSummaryBanner` overlay the scene.
 
@@ -285,7 +304,7 @@ The `ResourceBar` status strip was removed in slice 3. Live economic and operati
 
 #### `ui/scene/galaxy`
 
-`GalaxyScene` owns the Galaxy scale: the full-bleed `GalaxyGridView` canvas, a floating toolbar (search, overlay switch, Filters sheet, Route toggle, abort-warp button), a Z-slice control, and the inspector. Route state (origin, destination, jump range, security filter, fleet, computed path) lives in the scene and persists to `panelStates.starmap`. The selected system is derived from `uiStore.inspectorTarget`; selecting a target from anywhere else moves the camera to its system. `RoutePlanner`, `FilterPanel` and `StarSystemHoverCard` keep their legacy styling until they are rebuilt on primitives.
+`GalaxyScene` owns the Galaxy scale: the full-bleed `GalaxyGridView` canvas, a floating toolbar (search, overlay switch, Filters sheet, Route toggle, abort-warp button), a Z-slice control, and the inspector. Route state (origin, destination, jump range, security filter, fleet, computed path) lives in the scene and persists to `panelStates.starmap`. The selected system is derived from `uiStore.inspectorTarget`; selecting a target from anywhere else moves the camera to its system. `RoutePlanner`, `FilterPanel` and `StarSystemHoverCard` keep their legacy styling until they are rebuilt on primitives. The hover card sits in a fixed spot at the bottom right of the map (left of the inspector when it is open) rather than following the pointer, so it never covers the stars being pointed at. The floating panels share the measured map width through `mapPanelLayout.ts` (tested): the lens keeps its width, and Next moves gets the rest or folds. `CommandShell` folds the Activity rail by the same `ROOMY_MAP_WIDTH` when a docked panel is open; both use the fold rules in `ui/primitives/autoFold.ts`.
 
 #### `ui/features`
 
@@ -308,10 +327,10 @@ and call store actions only.
 
 ## UI State Model
 
-`uiStore.inspectorTarget` (`{ kind: 'system' | 'belt' | 'fleet' | 'station', id, systemId }`) is the map selection, set through `inspect(target)` or `inspect(null)`. It is separate from `focusTarget` because panels consume and clear `focusTarget` once they have scrolled to it, while the inspector selection has to stay put. `navigate('starmap', { entityType: 'system' | 'fleet', ... })` also sets it, so existing `NavTag` links open the inspector.
+`uiStore.inspectorTarget` (`{ kind: 'system' | 'belt' | 'fleet' | 'station', id, systemId }`) is the map selection, set through `inspect(target)` or `inspect(null)`. It is separate from `focusTarget` because panels consume and clear `focusTarget` once they have scrolled to it, while the inspector selection has to stay put. `navigate('starmap', { entityType: 'system' | 'fleet', ... })` also sets it, so links to a system or fleet open the inspector.
 
 UI-only state (navigation, focus, dev time scale) is kept in a **separate Zustand store**
-distinct from `gameStore`. This is critical because `NavTag` components rendered inside
+distinct from `gameStore`. This is critical because links rendered inside
 `createPortal` tooltip trees need to trigger navigation without being in the React tree.
 
 ```ts
@@ -327,7 +346,6 @@ interface UiStore {
   navigationHistory: NavigationHistoryEntry[];
   notificationDrawerOpen: boolean;
   activeToasts: ActiveToastEntry[];
-  tutorialOverlayOpen: boolean;
 
   navigate(panelId: PanelId, focus?: FocusTarget): void;
   closeDock(): void;
@@ -345,15 +363,13 @@ interface UiStore {
   queueNotificationToasts(notificationIds: string[], durationMs?: number): void;
   dismissNotificationToast(notificationId: string): void;
   pruneNotificationToasts(now?: number): void;
-  openTutorialOverlay(): void;
-  closeTutorialOverlay(): void;
   setPanelState(panelId: PanelId, nextState: Partial<PanelStateMap[PanelId]>): void;
 }
 
-type PanelId = 'overview' | 'inbox' | 'skills' | 'fleet' | 'starmap' | 'system'
+type PanelId = 'overview' | 'inbox' | 'licences' | 'fleet' | 'starmap' | 'system'
              | 'mining' | 'manufacturing' | 'reprocessing' | 'market';
 
-type EntityType = 'fleet' | 'pilot' | 'ship' | 'wing' | 'skill' | 'resource' | 'system' | 'anomaly' | 'panel';
+type EntityType = 'fleet' | 'pilot' | 'ship' | 'wing' | 'licence' | 'resource' | 'system' | 'anomaly' | 'panel';
 
 type FocusTarget = {
   entityType: EntityType;
@@ -378,8 +394,6 @@ The Fleet panel now uses the same pattern for wing inspection. `panelStates.flee
 Shared UI telemetry should stay decision-oriented. The old `ActivityBar` presentation primitive has been retired entirely. Panels should rely on concrete counts, state chips, ETA text, throughput labels, and true completion progress bars instead of abstract activity strips. Use richer animated progress treatment only for real finish-line progress surfaces the player is actively tracking.
 
 The Inbox follows the same separation strictly: durable notification records live in save-backed `GameState.notifications`, while the drawer-open flag, toast queue, Inbox filter state, and selected Inbox entry remain in `uiStore` because they are presentational runtime state rather than simulation state.
-
-The tutorial uses the same split intentionally. Canonical tutorial progress lives in save-backed `GameState.tutorial` so onboarding is scoped to each save, while the active overlay visibility is stored in `uiStore.tutorialOverlayOpen` because the shell is still a presentation concern. The onboarding shell itself is now behind a temporary feature flag in `src/game/progression/tutorialSequence.ts`: while that flag is off, new or restarted saves initialize straight into a skipped tutorial state and the shell shows no tutorial control instead of presenting a dead onboarding affordance. When the flag is re-enabled, the same shell still drives cross-panel Fleet, Star Map, System, and Mining steps by reusing `panelStates` and `focusTarget` rather than introducing a separate tutorial-only router.
 
 `navigationHistory` stores the UI-only back stack. Each history entry captures the previous panel, focus target, and the leaving panel's snapshot from `panelStates`, allowing a breadcrumb or Back action to restore the view the player actually left instead of only reopening a panel shell.
 
@@ -414,7 +428,7 @@ This supports tooltips inside tooltips without z-index collisions.
   tooltip body — prevents flicker when moving from trigger into the popup
 - **Pin:** click trigger → toggled pin state; ESC or second click → close
 - **Portal:** always rendered via `createPortal(…, document.body)` to escape parent overflow clipping
-- **`pointer-events: auto`:** always set so nested interactive content (NavTags, buttons) works
+- **`pointer-events: auto`:** always set so nested interactive content (links, buttons) works
 
 ### Content
 
@@ -486,16 +500,16 @@ export provides composable primitives for building layouts:
 
   The Star Map route planner now uses that richer path directly for destination selection: sort and filter controls live inside the dropdown as toggle chips, while the dropdown's detail pane renders destination intel such as distance, threat level, station presence, and mining relevance for the currently hovered system. The Fleet panel whole-fleet movement picker now follows the same pattern so both travel-entry surfaces expose comparable in-menu destination sorting, filters, and intel instead of drifting into separate UX rules.
 
-## NavTag Routing
+## Focus Routing
 
-`<NavTag>` calls `useUiStore.getState().navigate(...)` on click. The routing table:
+Links call `useUiStore.getState().navigate(panel, { entityType, entityId })`. The routing table:
 
 | `entityType` | Target panel | Focus behavior |
 |---|---|---|
 | `'fleet'` | `'fleet'` | Expand matching fleet card + scroll + 3s pulse |
 | `'pilot'` | `'fleet'` | Switch to Pilots tab + highlight pilot row |
 | `'ship'` | `'fleet'` | Switch to Ships tab + highlight ship row |
-| `'skill'` | `'skills'` | Scroll to skill in tree |
+| `'licence'` | `'licences'` | Scroll to the licence and ring it |
 | `'resource'` | `'mining'` | Scroll to relevant section |
 | `'system'` | `'system'` | (already on system panel) |
 | `'anomaly'` | `'system'` | Switch to Anomalies tab |
@@ -516,8 +530,8 @@ interface GameState {
   resources: Record<string, number>;
   notifications: NotificationState;
   tutorial: TutorialState;
+  licences?: LicencesHeld;
   systems: {
-    skills: SkillsState;
     mining: MiningState;
     reprocessing: ReprocessingState;
     manufacturing: ManufacturingState;
@@ -536,7 +550,7 @@ interface GameState {
 
 Avoid deeply tangled state relationships when possible.
 
-Fleet state now includes fleet commanders, wing commanders, hauling-wing cargo holds, and typed `wings` on each `PlayerFleet`. New-game defaults in `src/stores/initialState.ts` seed a starter fleet, starter ship, Corp HQ, and an initial populated mining wing so the opening state is immediately operational.
+Fleet state now includes fleet commanders, wing commanders, hauling-wing cargo holds, and typed `wings` on each `PlayerFleet`. New-game defaults in `src/stores/initialState.ts` seed a starter fleet, starter ship, HQ, and an initial populated mining wing so the opening state is immediately operational.
 
 `notifications.entries` is the durable player-facing event log. New entries are aggregated centrally from the tick seam in `gameStore.tick()` using `src/game/notifications/notification.logic.ts`, then capped to a rolling history window. `ui/shell/NotificationLayer.tsx` consumes that state to drive the top-bar Inbox drawer and the transient toast layer, and the Inbox dock item opens the full Inbox panel.
 
@@ -544,9 +558,11 @@ The notification UI intentionally stays summary-first. `NotificationCenter.tsx` 
 
 Notification noise is tuned centrally rather than in UI code. `src/game/notifications/notification.logic.ts` suppresses whole-fleet mining auto-haul arrival updates by checking `miningOriginSystemId`, preserving manually issued fleet-travel arrivals while keeping automation loops from spamming the durable command log.
 
-`tutorial` is a small save-backed onboarding progress model. `src/game/progression/tutorialSequence.ts` owns both the ordered step registry and the derived presentation payload for the overlay, plus the temporary `TUTORIAL_ENABLED` gate that currently keeps the onboarding shell dormant for fresh saves while preserving the implementation for later re-enable. The registry still derives a deterministic first remote mining destination from the generated galaxy so Fleet, Star Map, System, and Mining onboarding can target real reachable content without adding tutorial-only save state. `gameStore` owns save-backed mutations such as skip, restart, explicit step completion, and immediate reevaluation after actions like fleet dispatch or mining-wing assignment. The old `GameLayout` tutorial overlay and interaction lock were removed with the shell replacement; `CommandShell` does not mount `TutorialOverlay`. Re-enabling the tutorial requires new anchors in the command shell (tracked in the Map-Centric Command UI Overhaul plan).
+A new save starts from `createUnfoundedState` with `corp.awaitingFounding` set. `App.tsx` then shows `FoundingScreen` in place of `CommandShell` and does not tick, reconcile or auto-save. The store action `foundCorporation` builds the real starting state for the chosen focus (`src/game/focus/founding.ts`) on top of `createInitialState`. All focus data (starts, faster skills, training plans) is in `src/game/focus/focus.config.ts`; read `corp.focus` to follow it, and never use it to lock anything. `corp.focus` is missing on older saves.
 
-`systems.market` now carries a two-sided lightweight economy model instead of a sell-only panel wrapper. Local prices still come from deterministic per-system demand plus live pressure, but manual sells now resolve against the player's current local market and remote buys derive delivered quotes from visible station markets plus a route-aware delivery surcharge. The save-backed market state still stays intentionally small: base prices, auto-sell posture, lifetime sale totals, and lifetime buy spend live in `GameState`, while search filters and browser emphasis remain panel-local presentation state inside `MarketPanel.tsx`. `market.logic.ts` owns the quote math and pressure effects, `gameStore.ts` owns immediate buy and sell mutations, and the rebuilt `MarketPanel` uses compact collapsible sections rather than a single always-open dense table.
+The scripted tutorial was retired in December 2026; new players are guided by Next moves leads (`selectors/leads.ts`, `selectors/growthLeads.ts`, and `selectors/focusLeads.ts` for work that belongs to one focus). A lead's `line` says which focus it belongs to; `selectFocusLeads` orders them. `loadGame` deletes the `tutorial` field from older saves.
+
+`systems.market` now carries a two-sided lightweight economy model instead of a sell-only panel wrapper. Local prices still come from deterministic per-system demand plus live pressure, but manual sells now resolve against the player's current local market and goods bought away from HQ stay at their station (`stationGoods`) until a fleet collects them (`PlayerFleet.freight`) or a paid courier takes them (`shipments`). The save-backed market state still stays intentionally small: base prices, auto-sell posture, lifetime sale totals, lifetime buy spend, goods at stations and courier shipments live in `GameState`, while search filters and browser emphasis remain panel-local presentation state inside `MarketPanel.tsx`. `market.logic.ts` owns the quote math and pressure effects, `stationGoods.ts` owns stored goods and their cost, `freight.logic.ts` owns couriers and fleet pickups and their ticks, `gameStore.ts` owns immediate buy and sell mutations, and the rebuilt `MarketPanel` uses compact collapsible sections rather than a single always-open dense table.
 
 `systems.rewards` now carries the first-pass premium reward model. Commodity rewards still land in `resources` or fleet cargo as before, while premium drops are written into a save-backed inventory list plus a rolling reward-history feed. The shared resolver in `src/game/systems/rewards/rewardEngine.ts` keeps source definitions, RNG resolution, inventory stacking, and discovery tracking out of combat/mining-specific logic so later systems can plug into the same pattern.
 
@@ -807,6 +823,28 @@ Possible approach:
 5. apply resulting state
 6. generate offline summary
 ```
+
+### Balance Simulations
+
+`npm run sim` plays the game by itself and prints what each path is worth over time. The code is in `src/sim`, the command in `sim/run.mjs`, and results go to `.sim`, which git ignores. `npm run sim -- --help` lists the options.
+
+- **The player.** It checks Next moves every five minutes, day and night, and follows up to six suggestions each time.
+- **Same start, same result.** `src/sim/world.ts` takes over the clocks and `Math.random`. Ship and fleet ids are random and decide fights, so without this two runs of the same code ended up to half apart. `--luck 1,2,3` plays the same game with different luck, and `--day 0,3,8` founds the corporation on different days, which changes the contracts on offer and the market events. Luck does not move the Industrialist or the Trader, so judge those by day.
+- **Proving a speed-up is safe.** Run with `--name base` before the change, then `--compare base` after. It says "identical" when every value in the save matches at every hour reported.
+- **Checkpoints.** `--from 24 --of base --name late` carries on from hour 24 of an earlier run, and gives the same result as playing straight through. Use it to test late-game changes only: a change that matters earlier needs a full run.
+- **Skill trees.** `--tree 4` spends skill points in region 4 of the focus's own tree, nearest notable skills first. It never takes a cornerstone. Judge the Mercenary by at least six days (`--day 0,1,3,5,8,12`): single runs jump by 10M to 40M. Without it no skill is taken.
+- **Finding slow code.** `--profile` writes a CPU profile next to the results, which Chrome DevTools opens.
+- **Tick length.** Keep the default of 10 s. With `--step 60` a run saves about a quarter of the time but moves results after 72 hours: Industrialist +23%, Explorer +5% to +13%, Trader −4%, and the Mercenary's spread between luck values doubles.
+
+Four paths for 72 hours take about 35 s, down from about 170 s. The time went into working out the same things again: paths between systems (`shortestTree`, `jumpCounts`), price leans (`getRoleLean`), market sizes, star charts and running market events. Each is now worked out once and kept. These run in the live game too.
+
+### NPC Trade While Away
+
+NPC trade routes are a pure function of the galaxy seed, base prices and the clock, so they need no replay. Only `galaxy.npcLanes`, the routes the player's trades have cut back, is saved. `tickNpcTrade` moves it on by whole minutes inside `runTick`, so live and offline play share one path. When the offline cap cuts the simulation short, one last call covers the rest of the time away. Its news goes into Activity through `npcNewsEntries`.
+
+Corporations keep a small record each in `galaxy.npcCorps`: size, usual business, contact and history. `tickNpcCorps` runs after `tickNpcTrade` and does its work once per game hour; an absence is split into at most 30 steps, plus the hours past the cap. The cast itself comes from the seed and is never saved.
+
+The first list of every route in the galaxy takes about 0.7 s to build. `useNpcTradeWarmup` builds it in 6 ms slices a few seconds after loading, so the first hourly tick does not stall the map.
 
 ### Offline Summary
 

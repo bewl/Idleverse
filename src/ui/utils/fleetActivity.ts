@@ -1,3 +1,4 @@
+import { isLeaderId } from '@/game/paths/leaders';
 import { ORE_BELTS } from '@/game/systems/mining/mining.config';
 import {
   getFleetCargoTransferSeconds,
@@ -8,7 +9,8 @@ import {
   getWingCurrentSystemId,
   getWingDispatchShipIds,
 } from '@/game/systems/fleet/wings.logic';
-import type { GameState, PlayerFleet, FleetWing } from '@/types/game.types';
+import { fleetReadyToFightAt } from '@/game/systems/combat/combat.logic';
+import type { FleetFreight, GameState, PlayerFleet, FleetWing } from '@/types/game.types';
 
 export type FleetActivityTone = 'cyan' | 'amber' | 'emerald' | 'violet' | 'slate' | 'rose';
 
@@ -155,12 +157,38 @@ function summarizeWingActivities(
   return wingSummaries[0] ?? null;
 }
 
+function describeFreight(freight: FleetFreight, stopped: boolean, getSystemName: (systemId: string) => string): FleetActivitySummary {
+  const units = Math.floor(Object.values(freight.cargo).reduce((sum, lot) => sum + lot.units, 0));
+  const from = getSystemName(freight.fromSystemId);
+  const to = getSystemName(freight.toSystemId);
+  const detail = freight.phase === 'collect'
+    ? `Flying to ${from} to collect goods for ${to}`
+    : freight.phase === 'return'
+      ? `Heading back to ${getSystemName(freight.returnSystemId ?? to)} to mine`
+      : stopped
+        ? `Stopped with ${units.toLocaleString()} units aboard; unloads at the next station it stops at`
+        : `Carrying ${units.toLocaleString()} units to ${to}`;
+  return {
+    shortLabel: freight.phase === 'collect' ? 'Collecting' : freight.phase === 'return' ? 'Return Trip' : 'Carrying Goods',
+    detail,
+    tone: 'amber',
+    dotClass: 'bg-amber-400 animate-pulse',
+  };
+}
+
 export function describeFleetActivity(
   state: GameState,
   fleet: PlayerFleet,
   getSystemName: (systemId: string) => string,
 ): FleetActivitySummary {
   const homeSystemId = state.systems.factions.homeStationSystemId;
+
+  if (fleet.awayUntil) {
+    const minutes = Math.max(1, Math.ceil((fleet.awayUntil - state.lastUpdatedAt) / 60_000));
+    return { shortLabel: 'Expedition', detail: `On an expedition, back in ${minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`}`, tone: 'violet', dotClass: 'bg-violet-400 animate-pulse' };
+  }
+
+  if (fleet.freight && !fleet.combatOrder) return describeFreight(fleet.freight, !fleet.fleetOrder, getSystemName);
 
   if (fleet.fleetOrder) {
     const destinationSystemId = fleet.fleetOrder.destinationSystemId;
@@ -184,12 +212,28 @@ export function describeFleetActivity(
   }
 
   if (fleet.combatOrder?.type === 'patrol') {
+    const regroupSeconds = (fleetReadyToFightAt(fleet, state) - state.lastUpdatedAt) / 1000;
     return {
-      shortLabel: 'Patrolling',
-      detail: `Patrolling ${getSystemName(fleet.currentSystemId)}`,
+      shortLabel: regroupSeconds > 0 ? 'Regrouping' : 'Patrolling',
+      detail: regroupSeconds > 0
+        ? `Regrouping in ${getSystemName(fleet.currentSystemId)}, ready in ${Math.max(1, Math.ceil(regroupSeconds / 60))}m`
+        : `Patrolling ${getSystemName(fleet.currentSystemId)}`,
       tone: 'rose',
       dotClass: 'bg-rose-400 animate-pulse',
     };
+  }
+
+  if (fleet.combatOrder?.type === 'assault') {
+    return {
+      shortLabel: fleet.combatOrder.resting ? 'Repairing' : 'Assaulting',
+      detail: `${fleet.combatOrder.resting ? 'Repairing before the next assault' : 'Assaulting the stronghold'} in ${getSystemName(fleet.currentSystemId)}`,
+      tone: 'rose',
+      dotClass: 'bg-rose-400 animate-pulse',
+    };
+  }
+
+  if (isLeaderId(fleet.combatOrder?.targetGroupId)) {
+    return { shortLabel: 'Hunting', detail: `Hunting a named leader from ${getSystemName(fleet.currentSystemId)}`, tone: 'rose', dotClass: 'bg-rose-400 animate-pulse' };
   }
 
   if (fleet.combatOrder?.type === 'raid') {
@@ -199,6 +243,10 @@ export function describeFleetActivity(
       tone: 'rose',
       dotClass: 'bg-rose-400 animate-pulse',
     };
+  }
+
+  if (fleet.chartingKey) {
+    return { shortLabel: 'Charting', detail: `Charting a constellation from ${getSystemName(fleet.currentSystemId)}`, tone: 'violet', dotClass: 'bg-violet-400 animate-pulse' };
   }
 
   if (fleet.isScanning) {

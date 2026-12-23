@@ -1,12 +1,15 @@
+import { holds } from '@/game/licences/licences.logic';
+import { LicenceGate } from '@/ui/features/licences/LicenceGate';
 import { useState } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import type { Blueprint, GameState } from '@/types/game.types';
 import { BLUEPRINT_DEFINITIONS, MANUFACTURING_RECIPES } from '@/game/systems/manufacturing/manufacturing.config';
-import { getCopyTime, getMaxResearchSlots, getResearchSpeedMultiplier, getResearchTimeForLevel } from '@/game/systems/manufacturing/manufacturing.logic';
+import { copyWork, getMaxResearchSlots, getResearchSpeedMultiplier, getResearchTimeForLevel } from '@/game/systems/manufacturing/manufacturing.logic';
+import { maxCopyRuns } from '@/game/tree/industrialistRules';
 import { formatResourceAmount } from '@/game/resources/resourceRegistry';
 import { resourceName } from '@/ui/features/industry/industryFormat';
-import { DetailSection, PillChoice, QuietNote, RosterRow, RosterRowButton } from '@/ui/features/fleets/rosterParts';
-import { ActionButton, CloseIcon, IconButton, Meter, cx, formatCountdown } from '@/ui/primitives';
+import { DetailSection, PillChoice, QuietNote, RosterRow, RosterRowButton, StageCard } from '@/ui/features/fleets/rosterParts';
+import { ActionButton, CloseIcon, GoodArt, IconButton, Meter, cx, formatCountdown } from '@/ui/primitives';
 
 type BlueprintFilter = 'all' | 'original' | 'copy' | 't2';
 
@@ -14,11 +17,15 @@ const FILTERS: ReadonlyArray<{ value: BlueprintFilter; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'original', label: 'Originals' },
   { value: 'copy', label: 'Copies' },
-  { value: 't2', label: 'Tech II' },
+  { value: 't2', label: 'Advanced' },
 ];
 
-const COPY_RUNS = [1, 2, 5, 10] as const;
+const COPY_RUNS = [1, 2, 5, 10];
 const MAX_RESEARCH_LEVEL = 10;
+
+function blueprintGood(itemId: string): string {
+  return Object.keys(MANUFACTURING_RECIPES[itemId]?.outputs ?? {})[0] ?? '';
+}
 
 function blueprintName(blueprint: Blueprint): string {
   return MANUFACTURING_RECIPES[blueprint.itemId]?.name ?? blueprint.itemId;
@@ -46,13 +53,13 @@ function LabJobs({ state }: { state: GameState }) {
   ];
   const slots = getMaxResearchSlots(state);
   return (
-    <DetailSection title="Lab" trailing={`${jobs.length} of ${slots} slots in use`}>
+    <StageCard place="lab" title="Blueprint lab" tone={jobs.length > 0 ? 'active' : 'plain'} status={`${jobs.length} of ${slots} slots in use`}>
       {jobs.length === 0 ? (
-        <p className="font-ui text-ui-xs text-ink-muted">The lab is free. Research a blueprint to make it faster and cheaper, or copy one to build from it.</p>
+        <p className="font-ui text-ui-sm text-ink-muted">Open a blueprint below to research or copy it.</p>
       ) : (
         <ul className="flex flex-col gap-1.5">
           {jobs.map(job => (
-            <li key={job.id} className="flex flex-col gap-1.5 rounded-lg border border-surface-600/50 px-3 py-2">
+            <li key={job.id} className="flex flex-col gap-1.5 rounded-lg bg-slate-400/[0.055] px-3 py-2">
               <div className="flex items-center gap-2 font-ui text-ui-sm">
                 <span className="min-w-0 flex-1 truncate text-ink">{job.label}</span>
                 <span className="font-num text-ui-xs text-cyan-300">{formatCountdown(Math.max(0, job.total - job.progress) / speed)}</span>
@@ -65,7 +72,7 @@ function LabJobs({ state }: { state: GameState }) {
           ))}
         </ul>
       )}
-    </DetailSection>
+    </StageCard>
   );
 }
 
@@ -101,15 +108,15 @@ function BlueprintDetail({ blueprint, state }: { blueprint: Blueprint; state: Ga
       <div className="flex flex-col gap-1.5">
         <p className="font-ui text-ui-xs text-ink-muted">
           Research level <span className="font-num text-ink">{blueprint.researchLevel}</span> of {MAX_RESEARCH_LEVEL}.
-          {t2Name && blueprint.tier === 1 && (blueprint.researchLevel >= 5 ? ` Tech II ${t2Name} is unlocked.` : ` Reaching level 5 unlocks Tech II ${t2Name}.`)}
+          {t2Name && blueprint.tier === 1 && (blueprint.researchLevel >= 5 ? ` The ${t2Name} blueprint is unlocked.` : ` Reaching level 5 unlocks the ${t2Name} blueprint.`)}
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <ActionButton size="sm" tone="primary" disabled={!!researchBlocker} onClick={() => research(blueprint.id)}>
+          <ActionButton tone="solid" disabled={!!researchBlocker} onClick={() => research(blueprint.id)}>
             Research to {Math.min(MAX_RESEARCH_LEVEL, blueprint.researchLevel + 1)}
           </ActionButton>
           {blueprint.researchLevel < MAX_RESEARCH_LEVEL && (
             <span className="font-ui text-ui-xs text-ink-muted">
-              {formatCountdown(getResearchTimeForLevel(blueprint.researchLevel) / speed)} · uses 1 {definition ? resourceName(definition.datacoreId) : 'datacore'} (you have <span className="font-num">{formatResourceAmount(datacores, 0)}</span>)
+              {formatCountdown(getResearchTimeForLevel(blueprint.researchLevel) / speed)} · uses 1 {definition ? resourceName(definition.datacoreId) : 'research core'} (you have <span className="font-num">{formatResourceAmount(datacores, 0)}</span>)
             </span>
           )}
         </div>
@@ -118,10 +125,10 @@ function BlueprintDetail({ blueprint, state }: { blueprint: Blueprint; state: Ga
       <div className="flex flex-col gap-1.5">
         <span className="font-ui text-ui-xs text-ink-muted">Make a copy with</span>
         <div className="flex flex-wrap items-center gap-2">
-          {COPY_RUNS.map(option => (
+          {[...COPY_RUNS, ...(maxCopyRuns(state) > 10 ? [maxCopyRuns(state)] : [])].map(option => (
             <ActionButton key={option} size="sm" tone={runs === option ? 'primary' : 'ghost'} onClick={() => setRuns(option)}>{option} {option === 1 ? 'run' : 'runs'}</ActionButton>
           ))}
-          <ActionButton size="sm" disabled={!!sharedBlocker} onClick={() => copy(blueprint.id, runs)}>Copy · {formatCountdown(getCopyTime(runs) / speed)}</ActionButton>
+          <ActionButton size="sm" disabled={!!sharedBlocker} onClick={() => copy(blueprint.id, runs)}>Copy · {formatCountdown(copyWork(state, runs) / speed)}</ActionButton>
         </div>
         {sharedBlocker && <p className="font-ui text-ui-xs text-amber-300">{sharedBlocker}</p>}
       </div>
@@ -134,13 +141,12 @@ export function BlueprintsView() {
   const state = useGameStore(s => s.state);
   const [filter, setFilter] = useState<BlueprintFilter>('all');
   const [openId, setOpenId] = useState<string | null>(null);
-  const science = state.systems.skills.levels['science'] ?? 0;
 
   if (!state.unlocks['system-manufacturing']) {
-    return <QuietNote>Blueprints open up once the factory is unlocked with the Industry skill.</QuietNote>;
+    return <LicenceGate id="factory">Blueprints say what the factory can build.</LicenceGate>;
   }
-  if (science < 1) {
-    return <QuietNote>The lab needs Science I. Train it to research and copy blueprints.</QuietNote>;
+  if (!holds(state, 'blueprint-lab')) {
+    return <LicenceGate id="blueprint-lab">The lab researches and copies blueprints.</LicenceGate>;
   }
 
   const blueprints = state.systems.manufacturing.blueprints.filter(blueprint =>
@@ -159,11 +165,11 @@ export function BlueprintsView() {
             const inLab = state.systems.manufacturing.researchJobs.some(job => job.blueprintId === blueprint.id) || state.systems.manufacturing.copyJobs.some(job => job.blueprintId === blueprint.id);
             return (
               <RosterRow key={blueprint.id} expanded={expanded}>
-                <RosterRowButton expanded={expanded} onToggle={() => setOpenId(expanded ? null : blueprint.id)}>
+                <RosterRowButton expanded={expanded} onToggle={() => setOpenId(expanded ? null : blueprint.id)} art={<GoodArt resourceId={blueprintGood(blueprint.itemId)} size={46} className={blueprint.isLocked ? 'opacity-45' : undefined} />}>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="flex items-baseline gap-2">
-                      <span className="truncate text-ui-sm font-semibold text-ink-strong">{blueprintName(blueprint)}</span>
-                      <span className="shrink-0 text-ui-2xs text-ink-subtle">{blueprint.tier === 2 ? 'Tech II' : 'Tech I'} · {blueprint.type === 'original' ? 'original' : 'copy'}</span>
+                      <span className="truncate text-ui-base font-semibold text-ink-strong">{blueprintName(blueprint)}</span>
+                      <span className="shrink-0 text-ui-2xs text-ink-subtle">{blueprint.tier === 2 ? 'Advanced' : 'Standard'} · {blueprint.type === 'original' ? 'original' : 'copy'}</span>
                     </span>
                     <span className="truncate text-ui-xs text-ink-muted">
                       {inLab ? 'In the lab' : blueprint.isLocked ? 'Locked' : blueprint.type === 'copy' ? (blueprint.copiesRemaining === null ? 'Unlimited runs' : `${blueprint.copiesRemaining} runs left`) : `Level ${blueprint.researchLevel}`}

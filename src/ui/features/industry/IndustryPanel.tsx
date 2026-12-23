@@ -37,10 +37,13 @@ export function IndustryPanel() {
   const activePanel = useUiStore(s => s.activePanel);
   const [tab, setTab] = useState<IndustryTab>(activePanel === 'reprocessing' ? 'lines' : (savedTab && SECTION_TO_TAB[savedTab]) || 'lines');
 
+  const [recipeId, setRecipeId] = useState<string | null>(null);
+
   useEffect(() => {
     if (!focusTarget) return;
     const next = focusTarget.panelSection ? SECTION_TO_TAB[focusTarget.panelSection] : undefined;
     setTab(next ?? 'lines');
+    setRecipeId(next === 'recipes' && focusTarget.entityType === 'resource' ? focusTarget.entityId : null);
     clearFocus();
   }, [focusTarget, clearFocus]);
 
@@ -59,7 +62,7 @@ export function IndustryPanel() {
       <DockedHeader
         title="Industry"
         summary={summary || 'Refine ore and build parts, modules and hulls'}
-        actions={status.miningUnlocked ? <ActionButton size="sm" tone="ghost" onClick={() => navigate('mining')}>Mining</ActionButton> : undefined}
+        actions={status.miningUnlocked ? <ActionButton size="sm" tone="quiet" onClick={() => navigate('mining')}>Mining</ActionButton> : undefined}
       />
       <div className="shrink-0 px-5 pb-3">
         <Segmented
@@ -71,12 +74,12 @@ export function IndustryPanel() {
             { value: 'blueprints', label: status.lab > 0 ? `Blueprints ${status.lab}` : 'Blueprints' },
           ]}
           value={tab}
-          onChange={setTab}
+          onChange={next => { setTab(next); setRecipeId(null); }}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-1">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6 pt-1">
         {tab === 'lines' && <ProductionLines onOpenRecipes={() => setTab('recipes')} />}
-        {tab === 'recipes' && <RecipesView />}
+        {tab === 'recipes' && <RecipesView key={recipeId ?? 'all'} startOpen={recipeId} />}
         {tab === 'blueprints' && <BlueprintsView />}
       </div>
     </div>

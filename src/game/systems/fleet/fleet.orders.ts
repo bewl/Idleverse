@@ -20,6 +20,7 @@ import { generateGalaxy } from '@/game/galaxy/galaxy.gen';
 import { calcFleetLegDuration } from '@/game/galaxy/travel.logic';
 import { computeFleetJumpRange, getFleetTransitWarpMultiplier, getShipTransitWarpMultiplier } from './fleet.logic';
 import { hasDispatchedHaulingWing } from './wings.logic';
+import { systemById } from '@/game/galaxy/jumpGraph';
 
 // ─── Jump range constant ──────────────────────────────────────────────────
 
@@ -33,7 +34,7 @@ function getShipById(state: GameState, shipId: string): ShipInstance | undefined
 }
 
 function getSystemById(systems: StarSystem[], systemId: string): StarSystem | undefined {
-  return systems.find(system => system.id === systemId);
+  return systemById(systems, systemId);
 }
 
 function computeRouteLegDurationSeconds(
@@ -300,7 +301,7 @@ export function cancelFleetOrder(state: GameState, shipId: string): GameState | 
  * Issue a movement order to an entire fleet group.
  * Uses the fleet's current system as the origin and its maxJumpRangeLY for routing.
  * The first leg departs at departedAtMs, which defaults to the state's game time.
- * Returns updated GameState or null if no route is found / fleet not found.
+ * Returns updated GameState or null if no route is found, the fleet is not found, or it is away on an expedition.
  */
 export function issueFleetGroupOrder(
   state: GameState,
@@ -311,7 +312,7 @@ export function issueFleetGroupOrder(
   departedAtMs: number = state.lastUpdatedAt,
 ): GameState | null {
   const fleet = state.systems.fleet.fleets[fleetId];
-  if (!fleet) return null;
+  if (!fleet || fleet.awayUntil) return null;
   if (hasDispatchedHaulingWing(fleet)) return null;
 
   const fromId = fleet.currentSystemId;
@@ -398,6 +399,13 @@ export interface FleetOrderTickResult {
   newState: GameState;
   /** Ships that arrived at their destination this tick. */
   arrivals: Array<{ shipId: string; systemId: string }>;
+  /** <summary>Every system a ship or fleet entered this tick, passing through or arriving, without repeats.</summary> */
+  enteredSystemIds: string[];
+}
+
+function enteredSystems(order: FleetOrder, nextOrder: FleetOrder | null): string[] {
+  const reachedLeg = nextOrder ? nextOrder.currentLeg : order.route.length - 1;
+  return order.route.slice(order.currentLeg + 1, reachedLeg + 1);
 }
 
 /**
@@ -410,6 +418,7 @@ export function advanceFleetOrders(
 ): FleetOrderTickResult {
   let s = state;
   const arrivals: Array<{ shipId: string; systemId: string }> = [];
+  const entered = new Set<string>();
   const galaxy = generateGalaxy(state.galaxy.seed);
 
   for (const [shipId, ship] of Object.entries(s.systems.fleet.ships)) {
@@ -423,6 +432,8 @@ export function advanceFleetOrders(
       getShipTransitWarpMultiplier(s, ship),
       nowMs,
     );
+
+    for (const id of enteredSystems(order, advancedOrder.nextOrder)) entered.add(id);
 
     const updatedShip: ShipInstance = {
       ...ship,
@@ -462,7 +473,8 @@ export function advanceFleetOrders(
       nowMs,
     );
 
-    // Move all ships in the fleet to the resolved system for this tick
+    for (const id of enteredSystems(order, advancedOrder.nextOrder)) entered.add(id);
+
     let newShips = { ...s.systems.fleet.ships };
     for (const sid of fleet.shipIds) {
       const ship = newShips[sid];
@@ -509,5 +521,5 @@ export function advanceFleetOrders(
     }
   }
 
-  return { newState: s, arrivals };
+  return { newState: s, arrivals, enteredSystemIds: [...entered] };
 }

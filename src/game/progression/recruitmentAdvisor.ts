@@ -1,3 +1,4 @@
+import { holds } from '@/game/licences/licences.logic';
 import { getFleetStoredCargo, getFleetStorageCapacity } from '@/game/systems/fleet/wings.logic';
 
 import type { GameState, PilotTrainingFocus } from '@/types/game.types';
@@ -22,7 +23,7 @@ function maxStorageFill(state: GameState): number {
 
   for (const fleet of fleets) {
     const used = getFleetStoredCargo(fleet);
-    const capacity = getFleetStorageCapacity(fleet, state.systems.fleet.ships, state.systems.fleet.pilots);
+    const capacity = getFleetStorageCapacity(fleet, state.systems.fleet.ships, state.systems.fleet.pilots, state.modifiers);
     if (capacity <= 0) continue;
     maxFill = Math.max(maxFill, used / capacity);
   }
@@ -40,7 +41,7 @@ export function getTriggeredRecruitmentDirectives(previousState: GameState, next
     directives.push({
       milestoneId: 'first-sale',
       sourceLabel: 'Expansion Contracts',
-      recommendationReason: 'Your first sale proves the corp can sustain payroll. These pilots are weighted toward the early growth jobs that split mining, hauling, and general expansion.',
+      recommendationReason: 'Your first sale proves the corporation can sustain payroll. These pilots are weighted toward the early growth jobs that split mining, hauling, and general expansion.',
       focusSequence: ['hauling', 'mining', 'balanced'],
       hiringCostRange: [25_000, 90_000],
     });
@@ -58,9 +59,7 @@ export function getTriggeredRecruitmentDirectives(previousState: GameState, next
     });
   }
 
-  const prevSpaceshipCommand = previousState.systems.skills.levels['spaceship-command'] ?? 0;
-  const nextSpaceshipCommand = nextState.systems.skills.levels['spaceship-command'] ?? 0;
-  if (!fired['combat-ready'] && prevSpaceshipCommand < 2 && nextSpaceshipCommand >= 2) {
+  if (!fired['combat-ready'] && !holds(previousState, 'patrol') && holds(nextState, 'patrol')) {
     directives.push({
       milestoneId: 'combat-ready',
       sourceLabel: 'Security Contracts',

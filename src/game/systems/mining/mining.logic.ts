@@ -1,7 +1,7 @@
-﻿import type { GameState } from '@/types/game.types';
+﻿import { meets } from '@/game/licences/licences.logic';
+import type { GameState } from '@/types/game.types';
 import type { GalaxyState } from '@/types/galaxy.types';
 import { ORE_BELTS, MINING_UPGRADES } from './mining.config';
-import { getSkillLevel } from '@/game/systems/skills/skills.logic';
 import {
   BASE_ORE_HOLD_CAPACITY,
   BASE_HAUL_SECONDS,
@@ -9,6 +9,7 @@ import {
 } from '@/game/balance/constants';
 import { getSystemById, getSystemBeltIds } from '@/game/galaxy/galaxy.gen';
 import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
+import { parseBeltKey } from './beltKeys';
 
 // ─── Result type ────────────────────────────────────────────────────────────
 
@@ -40,7 +41,7 @@ export function getMiningUpgradeMultiplier(state: GameState): number {
   return 1 + bonus;
 }
 
-/** Multiplier from the Mining and Astrogeology skills. */
+/** <summary>The corporation's bonus to every belt's yield, as a multiplier.</summary> */
 export function getMiningSkillMultiplier(state: GameState): number {
   const miningMod = state.modifiers['mining-yield'] ?? 0;
   return 1 + miningMod;
@@ -57,15 +58,11 @@ export function getFleetMiningMultiplier(state: GameState): number {
   return best;
 }
 
-/** True if the player has unlocked the belt via skill training or the unlock map.
- * No longer checks player location — any skilled corp can mine any belt. */
+/** <summary>True when the corporation may mine a belt.</summary> */
 function isBeltAccessible(state: GameState, beltId: string): boolean {
   const def = ORE_BELTS[beltId];
   if (!def) return false;
-  if (!def.requiredSkill) return true;
-  if (state.unlocks[beltId]) return true;
-  const lvl = getSkillLevel(state, def.requiredSkill.skillId);
-  return lvl >= def.requiredSkill.minLevel;
+  return !!state.unlocks[beltId] || meets(state, def.requiredLicence);
 }
 
 /** Effective ore hold capacity in units (base × skill/upgrade modifiers). */
@@ -158,10 +155,11 @@ export function tickMining(state: GameState, deltaSeconds: number): MiningTickRe
   const newBeltRespawnAt: Record<string, number> = {};
 
   // Restore any belts whose respawn timer has elapsed
-  for (const [beltId, respawnAt] of Object.entries(beltRespawnAt)) {
+  for (const [poolKey, respawnAt] of Object.entries(beltRespawnAt)) {
     if (respawnAt > 0 && nowMs >= respawnAt) {
-      newBeltPool[beltId]      = getEffectiveBeltPool(state, beltId);
-      newBeltRespawnAt[beltId] = 0;
+      const parsed = parseBeltKey(poolKey);
+      newBeltPool[poolKey]      = parsed ? getEffectiveBeltPool(state, parsed.beltId) : 0;
+      newBeltRespawnAt[poolKey] = 0;
     }
   }
 

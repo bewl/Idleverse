@@ -24,7 +24,7 @@ function idle(state: GameState): GameState {
 
 function neighbour(state: GameState) {
   const systems = generateGalaxy(state.galaxy.seed);
-  const jumps = jumpsFrom(systems, 'home', travelProfile(state, FLEET).jumpRangeLY, state.galaxy.seed);
+  const jumps = jumpsFrom(systems, 'home', travelProfile(state, FLEET).jumpRangeLY);
   const target = systems.find(system => jumps.get(system.id) === 1);
   if (!target) throw new Error('no system one jump from home');
   return { systems, target };
@@ -84,6 +84,16 @@ describe('system actions', () => {
     const recall = selectSystemActions(state, systems, target.id).find(action => action.id === `recall|${FLEET}`);
     expect(recall?.order).toEqual({ type: 'move', fleetId: FLEET, destinationId: 'home' });
     expect(recall?.path[recall.path.length - 1]).toBe('home');
+  });
+
+  it('names nothing and promises no belts at a system the player has not charted', () => {
+    const state = idle(fresh());
+    const { systems, target } = neighbour(state);
+    delete state.galaxy.visitedSystems[target.id];
+    const actions = selectSystemActions(state, systems, target.id);
+    expect(actions.length).toBeGreaterThan(0);
+    for (const action of actions) expect(`${action.label} ${action.reason}`).not.toContain(target.name);
+    expect(actions.find(action => action.group === 'send')?.reason).toContain('charts the system');
   });
 
   it('offers nothing for a system that does not exist', () => {

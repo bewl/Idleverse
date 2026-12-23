@@ -58,7 +58,10 @@ export function InboxButton() {
   );
 }
 
-export function ToastLayer() {
+const PHONE_TOAST_LIMIT = 1;
+
+/** <summary>Shows the toasts for recent notifications in the top-right corner. On a phone only the newest shows, with a count of the others, which wait in the inbox.</summary> */
+export function ToastLayer({ phone = false }: { phone?: boolean }) {
   const notifications = useGameStore(s => s.state.notifications.entries);
   const galaxySeed = useGameStore(s => s.state.galaxy.seed);
   const activeToasts = useUiStore(s => s.activeToasts);
@@ -79,14 +82,22 @@ export function ToastLayer() {
     [activeToasts, notifications],
   );
 
+  const shownEntries = phone ? toastEntries.slice(-PHONE_TOAST_LIMIT) : toastEntries;
+  const hiddenCount = toastEntries.length - shownEntries.length;
+
   return (
-    <div className="pointer-events-none absolute right-3 top-3 z-[75]">
+    <div className={phone ? 'pointer-events-none absolute inset-x-3 top-3 z-[75] flex flex-col items-end gap-1.5' : 'pointer-events-none absolute right-3 top-3 z-[75]'}>
       <NotificationToastStack
-        entries={toastEntries}
+        entries={shownEntries}
         galaxySeed={galaxySeed}
         onOpen={(entry) => openSource(entry.id)}
         onDismiss={dismissToast}
       />
+      {hiddenCount > 0 && (
+        <span className="rounded-md border border-surface-600/60 bg-surface-950/85 px-2 py-0.5 font-ui text-ui-2xs text-ink-muted">
+          +{hiddenCount} more in the inbox
+        </span>
+      )}
     </div>
   );
 }

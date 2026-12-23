@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { NotificationEntry, NotificationSeverity } from '@/types/game.types';
-import { getSystemById } from '@/game/galaxy/galaxy.gen';
 import { CloseIcon, IconButton, cx } from '@/ui/primitives';
-import { formatNotificationAge } from '@/ui/components/notificationFormat';
+import { formatNotificationAge, notificationPlace } from '@/ui/components/notificationFormat';
 
 const TOAST_EXIT_MS = 260;
 
@@ -21,14 +20,6 @@ const SEVERITY_BORDER: Record<NotificationSeverity, string> = {
   queued: 'border-slate-400/20',
   info: 'border-slate-400/20',
 };
-
-function resolveSourceLabel(entry: NotificationEntry, galaxySeed: number): string {
-  try {
-    return getSystemById(galaxySeed, entry.sourceSystem).name;
-  } catch {
-    return entry.sourceSystem;
-  }
-}
 
 interface NotificationToastStackProps {
   entries: NotificationEntry[];
@@ -109,7 +100,7 @@ export function NotificationToastStack({ entries, galaxySeed, onOpen, onDismiss 
           <button type="button" className="flex min-w-0 flex-1 flex-col gap-0.5 text-left" onClick={() => onOpen(entry)}>
             <span className="truncate font-ui text-ui-sm font-semibold text-ink-strong">{entry.title}</span>
             <span className="font-ui text-ui-xs text-ink">{entry.body}</span>
-            <span className="font-ui text-ui-2xs text-ink-subtle">{resolveSourceLabel(entry, galaxySeed)} · {formatNotificationAge(entry.createdAt)}</span>
+            <span className="font-ui text-ui-2xs text-ink-subtle">{[notificationPlace(entry, galaxySeed), formatNotificationAge(entry.createdAt)].filter(Boolean).join(' · ')}</span>
           </button>
           <IconButton label="Dismiss" onClick={() => onDismiss(entry.id)}>
             <CloseIcon />

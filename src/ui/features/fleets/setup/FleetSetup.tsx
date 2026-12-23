@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useGameStore } from '@/stores/gameStore';
-import { FleetOrdersView } from '@/ui/features/fleets/setup/FleetOrdersView';
+import { FleetOverview } from '@/ui/features/fleets/setup/FleetOverview';
 import { FleetWingsView } from '@/ui/features/fleets/setup/FleetWingsView';
-import { FleetCommandView } from '@/ui/features/fleets/setup/FleetCommandView';
-import { ActionButton, Segmented } from '@/ui/primitives';
+import { DisbandFleet, FleetCommandView } from '@/ui/features/fleets/setup/FleetCommandView';
+import { ActionButton, IconButton, Segmented } from '@/ui/primitives';
 
 export type FleetSetupTab = 'orders' | 'wings' | 'command';
 
@@ -55,13 +55,16 @@ function FleetTitle({ fleetId, name }: { fleetId: string; name: string }) {
   );
 }
 
-/** <summary>One fleet's setup, opened from the Command list: orders, wings and command in three tabs.</summary> */
+/** <summary>One fleet's page, opened from the Command list: an overview with its status, jobs and make-up, then wings and command for changing it.</summary> */
 export function FleetSetup({ fleetId, tab, onTabChange, onBack, focusWingId, selectedWingId, onSelectedWingChange }: FleetSetupProps) {
   const name = useGameStore(s => s.state.systems.fleet.fleets[fleetId]?.name ?? null);
   const wingCount = useGameStore(s => s.state.systems.fleet.fleets[fleetId]?.wings.length ?? 0);
-  if (name === null) return null;
+  const fleet = useGameStore(s => s.state.systems.fleet.fleets[fleetId]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [disbanding, setDisbanding] = useState(false);
+  if (name === null || !fleet) return null;
   const tabs = [
-    { value: 'orders' as const, label: 'Orders' },
+    { value: 'orders' as const, label: 'Overview' },
     { value: 'wings' as const, label: `Wings ${wingCount}` },
     { value: 'command' as const, label: 'Command' },
   ];
@@ -70,14 +73,36 @@ export function FleetSetup({ fleetId, tab, onTabChange, onBack, focusWingId, sel
       <div className="flex shrink-0 items-center gap-2 px-4 pt-3">
         <ActionButton size="sm" tone="ghost" onClick={onBack}>← All fleets</ActionButton>
         <FleetTitle key={name} fleetId={fleetId} name={name} />
+        <div className="relative">
+          <IconButton label="More fleet actions" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
+            <span aria-hidden className="text-ui-base leading-none">⋯</span>
+          </IconButton>
+          {menuOpen && (
+            <div role="menu" className="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-surface-600 bg-surface-900 p-1 shadow-xl">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => { setMenuOpen(false); setDisbanding(true); }}
+                className="w-full rounded-md px-2.5 py-1.5 text-left font-ui text-ui-sm text-rose-200 hover:bg-rose-500/10"
+              >
+                Disband fleet…
+              </button>
+            </div>
+          )}
+        </div>
       </div>
+      {disbanding && (
+        <div className="shrink-0 px-4 pt-3">
+          <DisbandFleet fleet={fleet} onDisbanded={onBack} onCancel={() => setDisbanding(false)} />
+        </div>
+      )}
       <div className="shrink-0 px-4 pt-2">
         <Segmented label={`${name} setup`} options={tabs} value={tab} onChange={onTabChange} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 pt-4">
-        {tab === 'orders' && <FleetOrdersView fleetId={fleetId} />}
+        {tab === 'orders' && <FleetOverview fleetId={fleetId} onOpenTab={onTabChange} />}
         {tab === 'wings' && <FleetWingsView fleetId={fleetId} focusWingId={focusWingId} selectedWingId={selectedWingId} onSelectedWingChange={onSelectedWingChange} />}
-        {tab === 'command' && <FleetCommandView fleetId={fleetId} onDisbanded={onBack} />}
+        {tab === 'command' && <FleetCommandView fleetId={fleetId} />}
       </div>
     </div>
   );

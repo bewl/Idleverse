@@ -2,10 +2,10 @@ import { useUiStore } from '@/stores/uiStore';
 import type { RunningTimer, RunningTimerKind } from '@/game/selectors/runningTimers';
 import { useActivitySnapshot } from '@/ui/shell/useActivitySnapshot';
 import { formatResourceAmount } from '@/game/resources/resourceRegistry';
-import { ListRow, Meter, SectionLabel, StatusDot, Timer, cx, type Status } from '@/ui/primitives';
+import { ArtPicture, ListRow, Meter, SectionLabel, StatusDot, Timer, cx, type Status } from '@/ui/primitives';
+import { attentionArt, fleetArt, timerArt } from '@/ui/shell/activityArt';
 
 const KIND_STATUS: Record<RunningTimerKind, Status> = {
-  skill: 'queued',
   manufacturing: 'active',
   reprocessing: 'active',
   research: 'queued',
@@ -13,11 +13,12 @@ const KIND_STATUS: Record<RunningTimerKind, Status> = {
   warp: 'active',
   transit: 'active',
   haul: 'pending',
+  courier: 'pending',
+  scan: 'active',
   'belt-respawn': 'idle',
 };
 
 const KIND_LABEL: Record<RunningTimerKind, string> = {
-  skill: 'Training',
   manufacturing: 'Building',
   reprocessing: 'Refining',
   research: 'Research',
@@ -25,6 +26,8 @@ const KIND_LABEL: Record<RunningTimerKind, string> = {
   warp: 'Warp',
   transit: 'Transit',
   haul: 'Hauling',
+  courier: 'Courier',
+  scan: 'Scanning',
   'belt-respawn': 'Belt',
 };
 
@@ -35,7 +38,7 @@ function TimerRow({ timer, now, onOpen }: { timer: RunningTimer; now: number; on
     <ListRow
       title={timer.label}
       subtitle={[KIND_LABEL[timer.kind], timer.detail].filter(Boolean).join(' · ')}
-      status={status}
+      leading={<ArtPicture art={timerArt(timer)} width={40} height={32} />}
       onSelect={() => onOpen(timer)}
       detail={hasTime ? (
         <Timer
@@ -60,6 +63,8 @@ export function ActivityContent({ onNavigate }: { onNavigate?: () => void }) {
     if (timer.kind === 'transit' && timer.id.startsWith('transit:fleet:')) {
       navigate('starmap');
       inspect({ kind: 'fleet', id: timer.id.slice('transit:fleet:'.length), systemId: timer.systemId });
+    } else if (timer.kind === 'scan' && timer.systemId) {
+      navigate('system', { entityType: 'system', entityId: timer.systemId });
     } else if (timer.kind === 'warp' && timer.systemId) {
       navigate('starmap');
       inspect({ kind: 'system', id: timer.systemId, systemId: timer.systemId });
@@ -80,6 +85,7 @@ export function ActivityContent({ onNavigate }: { onNavigate?: () => void }) {
               title={item.label}
               subtitle={item.detail}
               status={item.severity}
+              leading={<ArtPicture art={attentionArt(item)} width={40} height={32} />}
               onSelect={() => { navigate(item.panelId); onNavigate?.(); }}
             />
           ))}
@@ -100,6 +106,7 @@ export function ActivityContent({ onNavigate }: { onNavigate?: () => void }) {
             <ListRow
               key={entry.fleetId}
               title={entry.fleetName}
+              leading={<ArtPicture art={fleetArt(entry.fleetId)} width={40} height={32} />}
               value={`${Math.round(entry.fraction * 100)}%`}
               subtitle={`${formatResourceAmount(entry.used, 0)} / ${formatResourceAmount(entry.capacity, 0)} m³`}
               onSelect={() => { navigate('starmap'); inspect({ kind: 'fleet', id: entry.fleetId, systemId: null }); onNavigate?.(); }}

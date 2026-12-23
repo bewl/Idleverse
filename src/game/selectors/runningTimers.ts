@@ -1,17 +1,16 @@
 import type { GameState } from '@/types/game.types';
 import type { PanelId } from '@/stores/uiStore';
-import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
-import { trainingSecondsForNextLevel } from '@/game/systems/skills/skills.logic';
 import { MANUFACTURING_RECIPES } from '@/game/systems/manufacturing/manufacturing.config';
-import { getManufacturingSpeedMultiplier, getResearchSpeedMultiplier } from '@/game/systems/manufacturing/manufacturing.logic';
-import { BATCH_TIME_SECONDS } from '@/game/systems/reprocessing/reprocessing.config';
+import { factoryLines, getResearchSpeedMultiplier, jobSeconds, jobSecondsLeft, unitsMade } from '@/game/systems/manufacturing/manufacturing.logic';
+import { batchSeconds } from '@/game/tree/industrialistRules';
 import { ORE_BELTS } from '@/game/systems/mining/mining.config';
 import { RESOURCE_REGISTRY } from '@/game/resources/resourceRegistry';
 import { getSystemById } from '@/game/galaxy/galaxy.gen';
 import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
+import { selectScans } from '@/game/selectors/scans';
+import { parseBeltKey } from '@/game/systems/mining/beltKeys';
 
 export type RunningTimerKind =
-  | 'skill'
   | 'manufacturing'
   | 'reprocessing'
   | 'research'
@@ -19,6 +18,8 @@ export type RunningTimerKind =
   | 'warp'
   | 'transit'
   | 'haul'
+  | 'courier'
+  | 'scan'
   | 'belt-respawn';
 
 export interface RunningTimer {
@@ -32,8 +33,6 @@ export interface RunningTimer {
   systemId: string | null;
 }
 
-const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
-
 function systemName(state: GameState, systemId: string): string {
   const seed = state.galaxy?.seed;
   if (seed === undefined) return systemId;
@@ -44,43 +43,25 @@ function queuedSuffix(count: number): string | null {
   return count > 0 ? `+${count} queued` : null;
 }
 
-function skillTimer(state: GameState): RunningTimer[] {
-  const skills = state.systems.skills;
-  if (!skills.activeSkillId) return [];
-  const def = SKILL_DEFINITIONS[skills.activeSkillId];
-  const level = skills.levels[skills.activeSkillId] ?? 0;
-  const total = trainingSecondsForNextLevel(skills.activeSkillId, level);
-  if (!def || !Number.isFinite(total)) return [];
-  return [{
-    id: `skill:${skills.activeSkillId}`,
-    kind: 'skill',
-    label: `${def.name} ${ROMAN[level + 1] ?? level + 1}`,
-    detail: queuedSuffix(Math.max(0, skills.queue.length - 1)),
-    remainingSeconds: Math.max(0, total - skills.activeProgress),
-    totalSeconds: total,
-    panelId: 'skills',
-    systemId: null,
-  }];
-}
-
 function manufacturingTimer(state: GameState): RunningTimer[] {
-  const queue = state.systems.manufacturing.queue;
-  const job = queue[0];
-  if (!job) return [];
-  const recipe = MANUFACTURING_RECIPES[job.recipeId];
-  if (!recipe) return [];
-  const speed = Math.max(0.01, getManufacturingSpeedMultiplier(state));
-  const work = recipe.timeCost * job.quantity;
-  return [{
-    id: `manufacturing:${job.recipeId}`,
-    kind: 'manufacturing',
-    label: job.quantity > 1 ? `${recipe.name} ×${job.quantity}` : recipe.name,
-    detail: queuedSuffix(queue.length - 1),
-    remainingSeconds: Math.max(0, work - job.progress) / speed,
-    totalSeconds: work / speed,
-    panelId: 'manufacturing',
-    systemId: null,
-  }];
+  const { queue } = state.systems.manufacturing;
+  if (queue.length === 0) return [];
+  const lines = factoryLines(state);
+  return lines.flatMap((line, index): RunningTimer[] => {
+    const job = queue[index];
+    const recipe = job ? MANUFACTURING_RECIPES[job.recipeId] : undefined;
+    if (!recipe) return [];
+    return [{
+      id: index === 0 ? `manufacturing:${job.recipeId}` : `manufacturing:${index}:${job.recipeId}`,
+      kind: 'manufacturing',
+      label: unitsMade(job.recipeId, job.quantity) > 1 ? `${recipe.name} ×${unitsMade(job.recipeId, job.quantity)}` : recipe.name,
+      detail: index === 0 ? queuedSuffix(queue.length - Math.min(queue.length, lines.length)) : line.systemId === state.systems.factions.homeStationSystemId ? 'Second line at HQ' : 'Outpost line',
+      remainingSeconds: jobSecondsLeft(state, job, line.speed),
+      totalSeconds: jobSeconds(state, job.recipeId, job.quantity, line.speed),
+      panelId: 'manufacturing',
+      systemId: null,
+    }];
+  });
 }
 
 function reprocessingTimer(state: GameState): RunningTimer[] {
@@ -93,8 +74,8 @@ function reprocessingTimer(state: GameState): RunningTimer[] {
     kind: 'reprocessing',
     label: `Refining ${oreName}`,
     detail: queuedSuffix(queue.length - 1),
-    remainingSeconds: Math.max(0, BATCH_TIME_SECONDS - job.progress),
-    totalSeconds: BATCH_TIME_SECONDS,
+    remainingSeconds: Math.max(0, batchSeconds(state) - job.progress),
+    totalSeconds: batchSeconds(state),
     panelId: 'reprocessing',
     systemId: null,
   }];
@@ -171,12 +152,28 @@ function transitTimers(state: GameState, now: number): RunningTimer[] {
       id: `transit:${id}`,
       kind: 'transit',
       label: `${name} → ${systemName(state, order.destinationSystemId)}`,
-      detail: `Jump ${Math.min(order.currentLeg + 1, legs)} of ${legs}`,
+      detail: `Jump ${Math.min(order.currentLeg + 1, legs)} of ${legs}${id.startsWith('fleet:') && fleets[id.slice('fleet:'.length)]?.isScanning ? ' · then scans' : ''}`,
       remainingSeconds: hasLeg ? Math.max(0, duration - elapsed) : null,
       totalSeconds: hasLeg ? duration : null,
       panelId: 'fleet',
       systemId: order.destinationSystemId,
     }];
+  });
+}
+
+function courierTimers(state: GameState, now: number): RunningTimer[] {
+  return (state.systems.market.shipments ?? []).map(shipment => {
+    const names = Object.keys(shipment.goods).map(id => RESOURCE_REGISTRY[id]?.name ?? id);
+    return {
+      id: `courier:${shipment.id}`,
+      kind: 'courier',
+      label: `Courier → ${systemName(state, shipment.toSystemId)}`,
+      detail: names.length > 1 ? `${names[0]} and ${names.length - 1} more` : names[0] ?? null,
+      remainingSeconds: Math.max(0, (shipment.arrivesAt - now) / 1000),
+      totalSeconds: (shipment.arrivesAt - shipment.departedAt) / 1000,
+      panelId: 'starmap',
+      systemId: shipment.toSystemId,
+    };
   });
 }
 
@@ -188,7 +185,7 @@ function haulTimers(state: GameState): RunningTimer[] {
         id: `haul:fleet:${fleet.id}`,
         kind: 'haul',
         label: `${fleet.name} offloading`,
-        detail: 'at Corp HQ',
+        detail: 'at HQ',
         remainingSeconds: null,
         totalSeconds: null,
         panelId: 'fleet',
@@ -201,7 +198,7 @@ function haulTimers(state: GameState): RunningTimer[] {
         id: `haul:wing:${wing.id}`,
         kind: 'haul',
         label: `${wing.name} hauling`,
-        detail: wing.hqOffloadStartedAt ? 'offloading at Corp HQ' : 'to Corp HQ',
+        detail: wing.hqOffloadStartedAt ? 'offloading at HQ' : 'to HQ',
         remainingSeconds: null,
         totalSeconds: null,
         panelId: 'fleet',
@@ -212,19 +209,30 @@ function haulTimers(state: GameState): RunningTimer[] {
   return timers;
 }
 
+function scanTimers(state: GameState, now: number): RunningTimer[] {
+  return selectScans(state, now).flatMap(scan => scan.fleets.map<RunningTimer>(fleet => {
+    const base = { id: `scan:fleet:${fleet.id}`, kind: 'scan' as const, panelId: 'system' as const, systemId: scan.systemId };
+    if (scan.signals === null) return { ...base, label: `${fleet.name} in ${scan.systemName}`, detail: 'starting the scan', remainingSeconds: null, totalSeconds: null };
+    if (scan.signals === 0) return { ...base, label: `${fleet.name} in ${scan.systemName}`, detail: 'new signals in', remainingSeconds: scan.freshInSeconds, totalSeconds: scan.cycleHours * 3600 };
+    return { ...base, label: `${fleet.name} in ${scan.systemName}`, detail: `${scan.signals} signal${scan.signals === 1 ? '' : 's'}`, remainingSeconds: scan.remainingSeconds, totalSeconds: scan.totalSeconds };
+  }));
+}
+
 function beltRespawnTimers(state: GameState, now: number): RunningTimer[] {
-  return Object.entries(state.systems.mining.beltRespawnAt ?? {}).flatMap<RunningTimer>(([beltId, respawnAt]) => {
+  return Object.entries(state.systems.mining.beltRespawnAt ?? {}).flatMap<RunningTimer>(([poolKey, respawnAt]) => {
     if (!respawnAt || respawnAt <= now) return [];
-    const def = ORE_BELTS[beltId];
+    const parsed = parseBeltKey(poolKey);
+    if (!parsed) return [];
+    const def = ORE_BELTS[parsed.beltId];
     return [{
-      id: `belt:${beltId}`,
+      id: `belt:${poolKey}`,
       kind: 'belt-respawn',
-      label: `${def?.name ?? beltId} respawn`,
-      detail: 'belt depleted',
+      label: `${def?.name ?? parsed.beltId} respawn`,
+      detail: `mined out in ${systemName(state, parsed.systemId)}`,
       remainingSeconds: (respawnAt - now) / 1000,
       totalSeconds: def?.respawnSeconds ?? null,
       panelId: 'mining',
-      systemId: null,
+      systemId: parsed.systemId,
     }];
   });
 }
@@ -233,8 +241,9 @@ export function selectRunningTimers(state: GameState, now: number): RunningTimer
   const timers = [
     ...warpTimer(state, now),
     ...transitTimers(state, now),
+    ...scanTimers(state, now),
     ...haulTimers(state),
-    ...skillTimer(state),
+    ...courierTimers(state, now),
     ...manufacturingTimer(state),
     ...reprocessingTimer(state),
     ...researchTimers(state),

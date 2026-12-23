@@ -6,11 +6,11 @@ export const REWARD_HISTORY_LIMIT = 50;
 export const REWARD_ITEM_DEFINITIONS: Record<string, RewardItemDefinition> = {
   'syndicate-signal-fragment': {
     id: 'syndicate-signal-fragment',
-    name: 'Syndicate Signal Fragment',
+    name: 'Cartel Signal Fragment',
     category: 'collectible',
     rarity: 'uncommon',
     stackable: true,
-    description: 'Encrypted pirate telemetry salvaged from Syndicate command relays.',
+    description: 'Encrypted pirate telemetry salvaged from Cartel command relays.',
     baseValue: 65000,
   },
   'ghost-signal-array': {
@@ -19,7 +19,7 @@ export const REWARD_ITEM_DEFINITIONS: Record<string, RewardItemDefinition> = {
     category: 'module',
     rarity: 'epic',
     stackable: false,
-    description: 'A prototype guidance lattice stripped from elite Syndicate ships.',
+    description: 'A prototype guidance lattice stripped from elite Cartel ships.',
     baseValue: 540000,
     effectPreview: { 'combat-loot-quality': 0.08, 'scan-strength': 0.05 },
   },
@@ -34,21 +34,21 @@ export const REWARD_ITEM_DEFINITIONS: Record<string, RewardItemDefinition> = {
   },
   'marauder-overdrive-injector': {
     id: 'marauder-overdrive-injector',
-    name: 'Marauder Overdrive Injector',
+    name: 'Raider Overdrive',
     category: 'module',
     rarity: 'epic',
     stackable: false,
-    description: 'A brutal overclocking module recovered from apex raider engines.',
+    description: 'A brutal overclocking module taken from the engine of a raider flagship.',
     baseValue: 620000,
     effectPreview: { 'warp-speed': 0.06, 'combat-dps': 0.04 },
   },
   'encrypted-doctrine-shard': {
     id: 'encrypted-doctrine-shard',
-    name: 'Encrypted Doctrine Shard',
+    name: 'Captured Battle Plan',
     category: 'research',
     rarity: 'rare',
     stackable: true,
-    description: 'Partial tactical archives that point toward future blueprint and doctrine content.',
+    description: 'Pages from a pirate battle plan. Labs and collectors both want them.',
     baseValue: 180000,
   },
 };

@@ -1,5 +1,9 @@
 import type { SaveFile, GameState } from '@/types/game.types';
 import { SAVE_VERSION } from '@/game/balance/constants';
+import { dropLegacyBeltKeys } from '@/game/systems/mining/beltKeys';
+import { withPublicCharts } from '@/game/galaxy/charted';
+import { PILOT_SKILLS } from '@/game/systems/fleet/pilotSkills.config';
+import { licencesFromSkills } from '@/game/licences/fromSkills';
 
 const SAVE_KEY = 'idleverse-save';
 
@@ -16,6 +20,27 @@ export function saveGame(state: GameState): void {
   }
 }
 
+function dropRetiredSkills(skills: { levels?: Record<string, number>; queue?: Array<{ skillId: string }>; activeSkillId?: string | null; activeProgress?: number } | undefined): void {
+  if (!skills) return;
+  for (const skillId of Object.keys(skills.levels ?? {})) {
+    if (!PILOT_SKILLS[skillId]) delete skills.levels![skillId];
+  }
+  if (Array.isArray(skills.queue)) skills.queue = skills.queue.filter(entry => !!PILOT_SKILLS[entry.skillId]);
+  if (skills.activeSkillId && !PILOT_SKILLS[skills.activeSkillId]) {
+    skills.activeSkillId = null;
+    skills.activeProgress = 0;
+  }
+}
+
+function takeOverOldSkills(state: GameState | undefined): void {
+  const systems = state?.systems as (GameState['systems'] & { skills?: { levels?: Record<string, number> } }) | undefined;
+  if (!state || !systems) return;
+  if (!state.licences) state.licences = licencesFromSkills(systems.skills?.levels ?? {});
+  delete systems.skills;
+  if (state.history?.events) state.history.events = state.history.events.filter(event => (event.kind as string) !== 'skill');
+  for (const entry of state.notifications?.entries ?? []) if ((entry.focusTarget?.panelId as string) === 'skills') delete entry.focusTarget;
+}
+
 export function loadGame(): SaveFile | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
@@ -23,9 +48,11 @@ export function loadGame(): SaveFile | null {
     const save = JSON.parse(raw) as SaveFile;
     if (typeof save.version !== 'number') return null;
     // Migrate: ensure all pilots have commandSkills (FC-2)
+    takeOverOldSkills(save.state);
     const fleetState = save.state?.systems?.fleet;
     if (fleetState) {
       for (const pilot of Object.values(fleetState.pilots ?? {}) as any[]) {
+        dropRetiredSkills(pilot.skills);
         if (!pilot.commandSkills) {
           pilot.commandSkills = { levels: {}, queue: [], activeSkillId: null, activeProgress: 0 };
         }
@@ -73,6 +100,18 @@ export function loadGame(): SaveFile | null {
           outpost.id = `outpost-${systemId}`;
         }
       }
+    }
+    const galaxyState = save.state?.galaxy;
+    if (galaxyState && typeof galaxyState.seed === 'number') {
+      galaxyState.visitedSystems = withPublicCharts(galaxyState.seed, galaxyState.visitedSystems ?? {});
+    }
+    const miningState = save.state?.systems?.mining;
+    if (miningState) {
+      miningState.beltPool = dropLegacyBeltKeys(miningState.beltPool);
+      miningState.beltRespawnAt = dropLegacyBeltKeys(miningState.beltRespawnAt);
+    }
+    for (const ship of Object.values(save.state?.systems?.fleet?.ships ?? {})) {
+      if (ship && ship.activity === 'mining' && !ship.assignedBeltId) ship.activity = 'idle';
     }
     if (!save.state.notifications || !Array.isArray(save.state.notifications.entries)) {
       save.state.notifications = { entries: [] };
@@ -136,31 +175,24 @@ export function loadGame(): SaveFile | null {
         }
       }
     }
-    if (!save.state.tutorial || typeof save.state.tutorial !== 'object') {
-      save.state.tutorial = {
-        currentStepId: null,
-        completedStepIds: [],
-        skippedAt: Date.now(),
-        completedAt: null,
-      };
-    } else {
-      if (!Array.isArray(save.state.tutorial.completedStepIds)) {
-        save.state.tutorial.completedStepIds = [];
-      }
-      if (typeof save.state.tutorial.currentStepId === 'undefined') {
-        save.state.tutorial.currentStepId = null;
-      }
-      if (typeof save.state.tutorial.skippedAt === 'undefined') {
-        save.state.tutorial.skippedAt = null;
-      }
-      if (typeof save.state.tutorial.completedAt === 'undefined') {
-        save.state.tutorial.completedAt = null;
-      }
-    }
+    delete (save.state as GameState & { tutorial?: unknown }).tutorial;
     return save;
   } catch (e) {
     console.error('[Idleverse] Failed to load game:', e);
     return null;
+  }
+}
+
+/**
+ * <summary>Copies the stored save, as it is, to a backup slot named after its version, so a save that can no longer load is kept rather than overwritten.</summary>
+ * <param name="version">The version of the stored save.</param>
+ */
+export function backUpSave(version: number): void {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) localStorage.setItem(`${SAVE_KEY}-backup-v${version}`, raw);
+  } catch (e) {
+    console.error('[Idleverse] Failed to back up save:', e);
   }
 }
 

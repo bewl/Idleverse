@@ -14,11 +14,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameStore } from '@/stores/gameStore';
-import {
-  SKILL_DEFINITIONS,
-  SKILL_CATEGORIES,
-  SKILL_CATEGORY_LABELS,
-} from '@/game/systems/skills/skills.config';
+import { LICENCES, LICENCE_GROUPS, LICENCE_IDS } from '@/game/licences/licences.config';
+import { licenceUnlocks } from '@/game/licences/licences.logic';
+import { CORP_BASE_MODIFIERS } from '@/game/licences/corpBase';
+import type { LicencesHeld } from '@/types/licence.types';
 import {
   RESOURCE_REGISTRY,
   ORE_IDS,
@@ -27,10 +26,6 @@ import {
   MODULE_RESOURCE_IDS,
   SHIP_RESOURCE_IDS,
 } from '@/game/resources/resourceRegistry';
-import {
-  buildModifiersFromSkills,
-  buildUnlocksFromSkills,
-} from '@/game/systems/skills/skills.logic';
 import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
 import { generatePilot } from '@/game/systems/fleet/fleet.gen';
 import { useUiStore } from '@/stores/uiStore';
@@ -38,15 +33,16 @@ import { FACTION_DEFINITIONS, FACTION_ORDER } from '@/game/systems/factions/fact
 import { generateGalaxy } from '@/game/galaxy/galaxy.gen';
 import { GameDropdown, type DropdownOption } from '@/ui/components/GameDropdown';
 import { ThemedIcon } from '@/ui/components/ThemedIcon';
-import type { GameState, SkillsState, ShipInstance, AnomalyType, Anomaly } from '@/types/game.types';
+import type { GameState, ShipInstance, AnomalyType, Anomaly } from '@/types/game.types';
 import type { FactionId } from '@/types/faction.types';
+import { withTreeModifiers } from '@/game/tree/effects';
 
 // ─── Static data ────────────────────────────────────────────────────────────
 
 const COMPONENT_IDS = COMPONENT_RESOURCE_IDS;
 
 const ALL_SYSTEM_UNLOCKS = [
-  'system-mining', 'system-skills', 'system-manufacturing',
+  'system-mining', 'system-manufacturing',
   'system-market', 'system-reprocessing', 'system-fleet', 'system-exploration',
 ];
 
@@ -62,25 +58,12 @@ const ALL_RECIPE_UNLOCKS = [
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function buildFullSkillsState(levels: Record<string, number>): SkillsState {
-  return { levels, activeSkillId: null, activeProgress: 0, queue: [] };
-}
+const ALL_LICENCES: LicencesHeld = Object.fromEntries(LICENCE_IDS.map(id => [id, LICENCES[id].steps.length]));
 
-function applySkillsToState(
-  s: GameState,
-  levels: Record<string, number>,
-  extraUnlocks: string[] = [],
-): Partial<GameState> {
-  const skillsState = buildFullSkillsState(levels);
-  const mods = buildModifiersFromSkills(skillsState);
-  const skillUnlocks = buildUnlocksFromSkills(skillsState);
-  const unlocks: Record<string, boolean> = { ...s.unlocks, ...skillUnlocks };
+function withLicences(s: GameState, licences: LicencesHeld, extraUnlocks: string[] = []): Partial<GameState> {
+  const unlocks: Record<string, boolean> = { ...s.unlocks, ...licenceUnlocks(licences) };
   extraUnlocks.forEach(k => { unlocks[k] = true; });
-  return {
-    systems: { ...s.systems, skills: skillsState },
-    modifiers: mods,
-    unlocks,
-  };
+  return { licences, modifiers: withTreeModifiers(s, CORP_BASE_MODIFIERS), unlocks };
 }
 
 // ─── Scenarios ────────────────────────────────────────────────────────────────
@@ -96,12 +79,11 @@ interface ScenarioDef {
 const SCENARIOS: ScenarioDef[] = [
   {
     id: 'starter',
-    label: 'New Capsuleer',
-    desc: 'Mining Lv1, 5K ISK. Mirrors a freshly-created character.',
+    label: 'New Corporation',
+    desc: 'No licences, 5K mk. A corporation without a focus.',
     color: '#22d3ee',
     build: (s) => {
-      const levels = { mining: 1 };
-      const patch = applySkillsToState(s, levels, ['system-mining', 'system-skills', 'belt-ferrock', 'belt-corite']);
+      const patch = withLicences(s, {}, ['system-mining', 'belt-ferrock', 'belt-corite']);
       const resources = Object.fromEntries(Object.keys(s.resources).map(k => [k, 0]));
       resources['credits'] = 5_000;
       resources['ferrock']  = 500;
@@ -112,15 +94,10 @@ const SCENARIOS: ScenarioDef[] = [
   {
     id: 'mid',
     label: 'Rising Industrialist',
-    desc: 'Core mining + trade + industry Lv3. Manufacturing & market unlocked. Moderate stockpile.',
+    desc: 'Factory, refinery, frigates and one trade route. Moderate stockpile.',
     color: '#a78bfa',
     build: (s) => {
-      const levels: Record<string, number> = {
-        mining: 3, astrogeology: 2, science: 1,
-        industry: 3, reprocessing: 1,
-        trade: 1, 'spaceship-command': 1, frigate: 1,
-      };
-      const patch = applySkillsToState(s, levels, ['system-mining', 'system-skills']);
+      const patch = withLicences(s, { factory: 1, refinery: 1, 'broker-seat': 1, 'blueprint-lab': 1, frigates: 1, haulers: 1, 'trade-routes': 1 }, ['system-mining']);
       const resources = Object.fromEntries(Object.keys(s.resources).map(k => [k, 0]));
       resources['credits'] = 500_000;
       ORE_IDS.slice(0, 4).forEach(id => { resources[id] = 5_000; });
@@ -131,20 +108,12 @@ const SCENARIOS: ScenarioDef[] = [
   {
     id: 'industrialist',
     label: 'Full Industrialist',
-    desc: 'All mining + industry skills Lv5. 100K all ores & minerals, 1K components, 10M ISK.',
+    desc: 'All mining and industry licences. 100K all ores & minerals, 1K components, 10M mk.',
     color: '#fb923c',
     build: (s) => {
-      const skillIds = [
-        'mining', 'astrogeology', 'advanced-mining', 'mining-barge', 'drone-interfacing', 'ice-harvesting',
-        'industry', 'advanced-industry', 'reprocessing', 'reprocessing-efficiency',
-        'science', 'metallurgy', 'survey',
-        'spaceship-command', 'frigate', 'mining-frigate', 'industrial',
-        'trade', 'broker-relations', 'accounting',
-        'electronics', 'cpu-management',
-      ];
-      const levels = Object.fromEntries(skillIds.map(id => [id, 5]));
+      const licences: LicencesHeld = Object.fromEntries(LICENCE_IDS.filter(id => ['mining', 'industry', 'ships'].includes(LICENCES[id].group)).map(id => [id, LICENCES[id].steps.length]));
       const allUnlocks = [...ALL_SYSTEM_UNLOCKS, ...ALL_BELT_UNLOCKS, ...ALL_RECIPE_UNLOCKS];
-      const patch = applySkillsToState(s, levels, allUnlocks);
+      const patch = withLicences(s, licences, allUnlocks);
       const resources = Object.fromEntries(Object.keys(s.resources).map(k => [k, 0]));
       resources['credits'] = 10_000_000;
       ORE_IDS.forEach(id => { resources[id] = 100_000; });
@@ -155,13 +124,12 @@ const SCENARIOS: ScenarioDef[] = [
   },
   {
     id: 'omega',
-    label: 'Omega Capsuleer',
-    desc: 'All skills Lv5. All unlocks. 100M ISK. 1M of every resource.',
+    label: 'Endgame Corporation',
+    desc: 'Every licence. All unlocks. 100M mk. 1M of every resource.',
     color: '#facc15',
     build: (s) => {
-      const levels = Object.fromEntries(Object.keys(SKILL_DEFINITIONS).map(id => [id, 5]));
       const allUnlocks = [...ALL_SYSTEM_UNLOCKS, ...ALL_BELT_UNLOCKS, ...ALL_RECIPE_UNLOCKS];
-      const patch = applySkillsToState(s, levels, allUnlocks);
+      const patch = withLicences(s, ALL_LICENCES, allUnlocks);
       const resources: Record<string, number> = {};
       Object.keys(s.resources).forEach(k => { resources[k] = 1_000_000; });
       resources['credits'] = 100_000_000;
@@ -293,7 +261,7 @@ function ResourcesTab() {
           '--legacy-border': 'rgba(245,158,11,0.35)', '--legacy-bg': 'rgba(120,53,15,0.3)', '--legacy-color': '#fbbf24', '--legacy-hover-border': 'rgba(251,191,36,0.52)', '--legacy-hover-bg': 'rgba(120,53,15,0.48)', '--legacy-hover-color': '#fde68a', '--legacy-radius': '4px',
         } as React.CSSProperties}
       >
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ThemedIcon icon="skills" size={12} tone="#fbbf24" interactive />INJECT +50K ALL RESOURCES + 10M ISK</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ThemedIcon icon="skills" size={12} tone="#fbbf24" interactive />INJECT +50K ALL RESOURCES + 10M mk</span>
       </button>
 
       <div style={{ fontSize: 8, color: '#44403c', fontFamily: 'monospace', marginBottom: 4 }}>
@@ -306,13 +274,13 @@ function ResourcesTab() {
         <ResourceRow id="credits" />
       </div>
 
-      <SectionLabel>Highsec Ores</SectionLabel>
+      <SectionLabel>Lit space Ores</SectionLabel>
       {['ferrock', 'corite', 'silisite', 'platonite'].map(id => <ResourceRow key={id} id={id} />)}
 
-      <SectionLabel>Lowsec Ores</SectionLabel>
+      <SectionLabel>Dim space Ores</SectionLabel>
       {['darkstone', 'hematite', 'voidite', 'ionite'].map(id => <ResourceRow key={id} id={id} />)}
 
-      <SectionLabel>Nullsec Ores</SectionLabel>
+      <SectionLabel>Dark space Ores</SectionLabel>
       {['arkonite', 'crokitite'].map(id => <ResourceRow key={id} id={id} />)}
 
       <SectionLabel>Minerals</SectionLabel>
@@ -330,134 +298,32 @@ function ResourcesTab() {
   );
 }
 
-// ─── Skills Tab ───────────────────────────────────────────────────────────────
+const NO_LICENCES: LicencesHeld = {};
 
-function SkillsTab() {
-  const levels = useGameStore(s => s.state.systems.skills.levels);
+function LicencesTab() {
+  const licences = useGameStore(s => s.state.licences) ?? NO_LICENCES;
 
-  const setSkillLevel = useCallback((skillId: string, level: number) => {
-    useGameStore.setState(s => {
-      const newLevels = { ...s.state.systems.skills.levels, [skillId]: level };
-      const newSkillsState = buildFullSkillsState(newLevels);
-      const newMods    = buildModifiersFromSkills(newSkillsState);
-      const newUnlocks = buildUnlocksFromSkills(newSkillsState);
-      return {
-        state: {
-          ...s.state,
-          systems:   { ...s.state.systems, skills: newSkillsState },
-          modifiers: newMods,
-          unlocks:   { ...s.state.unlocks, ...newUnlocks },
-        },
-      };
-    });
-  }, []);
-
-  const maxAll = useCallback(() => {
-    useGameStore.setState(s => {
-      const newLevels = Object.fromEntries(Object.keys(SKILL_DEFINITIONS).map(id => [id, 5]));
-      const newSkillsState = buildFullSkillsState(newLevels);
-      const newMods    = buildModifiersFromSkills(newSkillsState);
-      const newUnlocks = buildUnlocksFromSkills(newSkillsState);
-      const unlocks: Record<string, boolean> = { ...s.state.unlocks, ...newUnlocks };
-      [...ALL_SYSTEM_UNLOCKS, ...ALL_BELT_UNLOCKS, ...ALL_RECIPE_UNLOCKS].forEach(k => { unlocks[k] = true; });
-      return {
-        state: {
-          ...s.state,
-          systems:   { ...s.state.systems, skills: newSkillsState },
-          modifiers: newMods,
-          unlocks,
-        },
-      };
-    });
-  }, []);
-
-  const resetAll = useCallback(() => {
-    useGameStore.setState(s => ({
-      state: {
-        ...s.state,
-        systems:   { ...s.state.systems, skills: buildFullSkillsState({}) },
-        modifiers: {},
-      },
-    }));
+  const hold = useCallback((next: LicencesHeld, unlocks: string[] = []) => {
+    useGameStore.setState(s => ({ state: { ...s.state, ...withLicences(s.state, next, unlocks) } }));
   }, []);
 
   return (
     <div>
       <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>
-        <button
-          onClick={maxAll}
-          style={{
-            flex: 1, padding: '5px 0', fontSize: 9, fontFamily: 'monospace', fontWeight: 700,
-            letterSpacing: '0.06em', border: '1px solid rgba(245,158,11,0.35)', borderRadius: 4,
-            background: 'rgba(120,53,15,0.3)', color: '#fbbf24', cursor: 'pointer',
-          }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ThemedIcon icon="skills" size={12} tone="#fbbf24" interactive />MAX ALL (Lv5)</span>
-        </button>
-        <button
-          onClick={resetAll}
-          style={{
-            flex: 1, padding: '5px 0', fontSize: 9, fontFamily: 'monospace', fontWeight: 700,
-            letterSpacing: '0.06em', border: '1px solid rgba(127,29,29,0.35)', borderRadius: 4,
-            background: 'rgba(69,10,10,0.2)', color: '#f87171', cursor: 'pointer',
-          }}
-        >
-          RESET ALL (Lv0)
-        </button>
+        <InjectButton label="Hold every licence" onClick={() => hold(ALL_LICENCES, [...ALL_SYSTEM_UNLOCKS, ...ALL_BELT_UNLOCKS, ...ALL_RECIPE_UNLOCKS])} />
+        <InjectButton label="Hold none" onClick={() => hold({})} />
       </div>
-
-      {Object.entries(SKILL_CATEGORIES).map(([cat, skillIds]) => (
-        <div key={cat}>
-          <SectionLabel>{SKILL_CATEGORY_LABELS[cat]}</SectionLabel>
-          {skillIds.map(skillId => {
-            const def = SKILL_DEFINITIONS[skillId];
-            const lv  = levels[skillId] ?? 0;
-            return (
-              <div key={skillId} style={{ display: 'flex', alignItems: 'center', gap: 3, padding: '2px 0' }}>
-                <span style={{
-                  fontSize: 10, color: lv > 0 ? '#cbd5e1' : '#475569',
-                  width: 116, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                }} title={def.description}>
-                  {def.name}
-                </span>
-                <div style={{ display: 'flex', gap: 2, marginLeft: 'auto' }}>
-                  {/* Level 0 button */}
-                  <button
-                    onClick={() => setSkillLevel(skillId, 0)}
-                    style={{
-                      width: 20, height: 18, fontSize: 8, fontFamily: 'monospace', fontWeight: 700,
-                      border: `1px solid ${lv === 0 ? 'rgba(148,163,184,0.5)' : 'rgba(30,41,59,0.6)'}`,
-                      borderRadius: 2,
-                      background: lv === 0 ? 'rgba(51,65,85,0.8)' : 'rgba(15,23,42,0.6)',
-                      color: lv === 0 ? '#94a3b8' : '#334155',
-                      cursor: 'pointer', transition: 'all 0.1s',
-                    }}
-                  >0</button>
-                  {/* Levels 1–5 */}
-                  {([1, 2, 3, 4, 5] as const).map(n => (
-                    <button
-                      key={n}
-                      onClick={() => setSkillLevel(skillId, n)}
-                      style={{
-                        width: 20, height: 18, fontSize: 9, fontFamily: 'monospace', fontWeight: 700,
-                        border: `1px solid ${
-                          lv === n ? 'rgba(34,211,238,0.6)' :
-                          lv > n   ? 'rgba(34,211,238,0.2)' :
-                                     'rgba(30,41,59,0.5)'
-                        }`,
-                        borderRadius: 2,
-                        background: lv === n ? 'rgba(8,51,68,0.8)' : lv > n ? 'rgba(8,51,68,0.3)' : 'rgba(15,23,42,0.6)',
-                        color: lv >= n ? '#22d3ee' : '#334155',
-                        cursor: 'pointer', transition: 'all 0.1s',
-                      }}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+      {LICENCE_GROUPS.map(([group, label]) => (
+        <div key={group}>
+          <SectionLabel>{label}</SectionLabel>
+          {LICENCE_IDS.filter(id => LICENCES[id].group === group).map(id => (
+            <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 3, padding: '2px 0' }}>
+              <span style={{ fontSize: 10, color: licences[id] ? '#cbd5e1' : '#475569', flex: 1 }}>{LICENCES[id].name} {licences[id] ?? 0}/{LICENCES[id].steps.length}</span>
+              {[0, ...LICENCES[id].steps.map((_, index) => index + 1)].map(step => (
+                <InjectButton key={step} label={String(step)} disabled={(licences[id] ?? 0) === step} onClick={() => hold({ ...licences, [id]: step })} />
+              ))}
+            </div>
+          ))}
         </div>
       ))}
     </div>
@@ -1275,11 +1141,11 @@ function StateTab() {
 
 // ─── Main DevPanel ─────────────────────────────────────────────────────────
 
-type Tab = 'resources' | 'skills' | 'unlocks' | 'scenarios' | 'fleet' | 'galaxy' | 'factions' | 'state';
+type Tab = 'resources' | 'licences' | 'unlocks' | 'scenarios' | 'fleet' | 'galaxy' | 'factions' | 'state';
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'resources', label: 'Res'      },
-  { id: 'skills',    label: 'Skills'   },
+  { id: 'licences',  label: 'Licences' },
   { id: 'unlocks',   label: 'Unlocks'  },
   { id: 'scenarios', label: 'Scen'     },
   { id: 'fleet',     label: 'Fleet'    },
@@ -1415,7 +1281,7 @@ export function DevPanel({ open, onToggle }: DevPanelProps) {
           {/* Scrollable content */}
           <div style={{ overflowY: 'auto', padding: '6px 10px 10px', flex: 1 }}>
             {tab === 'resources' && <ResourcesTab />}
-            {tab === 'skills'    && <SkillsTab    />}
+            {tab === 'licences'  && <LicencesTab  />}
             {tab === 'unlocks'   && <UnlocksTab   />}
             {tab === 'scenarios' && <ScenariosTab />}
             {tab === 'fleet'     && <FleetTab     />}

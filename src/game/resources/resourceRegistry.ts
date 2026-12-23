@@ -1,35 +1,36 @@
 ﻿import type { ResourceDefinition } from '@/types/game.types';
+import { MONEY_NAME, MONEY_UNIT } from '@/game/words';
 
 const RESOURCES: ResourceDefinition[] = [
   // ── Currency ──────────────────────────────────────────────────────────────
-  { id: 'credits', name: 'ISK', category: 'currency', tier: 1, precision: 0,
-    description: 'Interstellar Kredits — the universal currency of New Aether.' },
+  { id: 'credits', name: MONEY_NAME, category: 'currency', tier: 1, precision: 0,
+    description: 'Stamped by the first beacon crews to settle a cargo. Good at every dock since.' },
 
   // ── Highsec Ores (Tier 1) ──────────────────────────────────────────────────
   { id: 'ferrock',   name: 'Ferrock',   category: 'ore-highsec', tier: 1, precision: 0,
-    description: 'Abundant iron-rich ore from high-security belts. Yields Ferrite and Silite.' },
+    description: 'Abundant iron-rich ore from belts in Lit space. Yields Ferrite and Silite.' },
   { id: 'corite',    name: 'Corite',    category: 'ore-highsec', tier: 1, precision: 0,
     description: 'Dense dark ore with high Ferrite yields and trace Vexirite content.' },
   { id: 'silisite',  name: 'Silisite',  category: 'ore-highsec', tier: 1, precision: 0,
-    description: 'Crystalline whitish ore that reprocesses into Silite and Isorium.' },
+    description: 'Crystalline whitish ore that refines into Silite and Galvium.' },
   { id: 'platonite', name: 'Platonite', category: 'ore-highsec', tier: 1, precision: 0,
     description: 'Mixed-composition ore with broad mineral yields across all common types.' },
 
   // ── Lowsec Ores (Tier 1) ───────────────────────────────────────────────────
   { id: 'darkstone', name: 'Darkstone', category: 'ore-lowsec', tier: 1, precision: 0,
-    description: 'Dark reactive ore from contested regions. Rich in Isorium and trace Noxium.' },
+    description: 'Dark reactive ore from contested regions. Rich in Galvium and trace Cindrium.' },
   { id: 'hematite',  name: 'Hematite',  category: 'ore-lowsec', tier: 1, precision: 0,
-    description: 'Blood-red heavy ore from disputed belts. Notable Vexirite and Noxium source.' },
+    description: 'Blood-red heavy ore from disputed belts. Notable Vexirite and Cindrium source.' },
   { id: 'voidite',   name: 'Voidite',   category: 'ore-lowsec', tier: 1, precision: 0,
-    description: 'Semi-translucent pale ore. Uncommon source of Zyridium crystals.' },
+    description: 'Semi-translucent pale ore. Uncommon source of Lucidite crystals.' },
   { id: 'ionite',    name: 'Ionite',    category: 'ore-lowsec', tier: 1, precision: 0,
     description: 'Charged cobalt ore from storm-lashed belts. Primary source of Fluxite conductors.' },
 
   // ── Nullsec Ores (Tier 1) ──────────────────────────────────────────────────
-  { id: 'arkonite',  name: 'Arkonite',  category: 'ore-nullsec', tier: 1, precision: 0,
-    description: 'Rare silvery ore from null-security belts. Yields Zyridium and Megacite.' },
-  { id: 'crokitite', name: 'Crokitite', category: 'ore-nullsec', tier: 1, precision: 0,
-    description: 'Extremely dense null-sec ore. The only natural source of Voidsteel.' },
+  { id: 'arkonite',  name: 'Brightspar',  category: 'ore-nullsec', tier: 1, precision: 0,
+    description: 'Rare silvery ore from belts in Dark space. Yields Lucidite and Osmirite.' },
+  { id: 'crokitite', name: 'Anvilstone', category: 'ore-nullsec', tier: 1, precision: 0,
+    description: 'Extremely dense Dark space ore. The only natural source of Voidsteel.' },
 
   // ── Minerals (Tier 2) ─────────────────────────────────────────────────────
   { id: 'ferrite',   name: 'Ferrite',   category: 'mineral', tier: 2, precision: 0,
@@ -38,18 +39,18 @@ const RESOURCES: ResourceDefinition[] = [
     description: 'Lightweight mineral prized for hull plating and structural components.' },
   { id: 'vexirite',  name: 'Vexirite',  category: 'mineral', tier: 2, precision: 0,
     description: 'Industrial-grade mineral used in medium-complexity manufacturing.' },
-  { id: 'isorium',   name: 'Isorium',   category: 'mineral', tier: 2, precision: 0,
+  { id: 'isorium',   name: 'Galvium',   category: 'mineral', tier: 2, precision: 0,
     description: 'Conductive mineral essential for electronics and shield systems.' },
-  { id: 'noxium',    name: 'Noxium',    category: 'mineral', tier: 2, precision: 0,
+  { id: 'noxium',    name: 'Cindrium',    category: 'mineral', tier: 2, precision: 0,
     description: 'Reactive mineral used in propulsion and advanced alloy production.' },
   { id: 'fluxite',   name: 'Fluxite',   category: 'mineral', tier: 2, precision: 0,
     description: 'High-energy conductive mineral used in cruiser reactor lattices and targeting buses.' },
-  { id: 'zyridium',  name: 'Zyridium',  category: 'mineral', tier: 2, precision: 0,
+  { id: 'zyridium',  name: 'Lucidite',  category: 'mineral', tier: 2, precision: 0,
     description: 'Rare crystalline mineral required for advanced components.' },
-  { id: 'megacite',  name: 'Megacite',  category: 'mineral', tier: 2, precision: 0,
+  { id: 'megacite',  name: 'Osmirite',  category: 'mineral', tier: 2, precision: 0,
     description: 'High-demand rare mineral at the heart of advanced ship manufacturing.' },
   { id: 'voidsteel', name: 'Voidsteel', category: 'mineral', tier: 2, precision: 0,
-    description: 'Exotic ultra-rare mineral found only in deep null-security excavations.' },
+    description: 'Exotic ultra-rare mineral found only deep in Dark space.' },
 
   // ── Manufactured Components (Tier 3) ─────────────────────────────────────
   { id: 'hull-plate',      name: 'Hull Plate',      category: 'component', tier: 3, precision: 0,
@@ -60,8 +61,8 @@ const RESOURCES: ResourceDefinition[] = [
     description: 'Power storage component for capacitors, shield arrays and drives.' },
   { id: 'sensor-cluster',  name: 'Sensor Cluster',  category: 'component', tier: 3, precision: 0,
     description: 'Navigation and scanning system for exploration-capable vessels.' },
-  { id: 'mining-laser',    name: 'Mining Laser',    category: 'component', tier: 3, precision: 0,
-    description: 'Core ore-extraction module. Increases yield and reduces cycle time.' },
+  { id: 'mining-laser',    name: 'Laser Core',    category: 'component', tier: 3, precision: 0,
+    description: 'The emitter at the heart of every cutting beam.' },
   { id: 'shield-emitter',  name: 'Shield Emitter',  category: 'component', tier: 3, precision: 0,
     description: 'Defensive shield projector for combat-capable vessels.' },
   { id: 'armor-honeycomb', name: 'Armor Honeycomb', category: 'component', tier: 3, precision: 0,
@@ -72,62 +73,67 @@ const RESOURCES: ResourceDefinition[] = [
     description: 'Signal-routing backbone used by cruiser-grade fire control and sensor packages.' },
 
   // ── Manufactured Modules (Tier 3) ────────────────────────────────────────
-  { id: 'mining-laser-i',       name: 'Mining Laser I',         category: 'module', tier: 3, precision: 0,
-    description: 'Standard mining laser fitting for active extraction ships.' },
-  { id: 'mining-laser-ii',      name: 'Mining Laser II',        category: 'module', tier: 3, precision: 0,
-    description: 'Improved mining laser with stronger extraction throughput.' },
-  { id: 'salvager-i',           name: 'Salvager I',             category: 'module', tier: 3, precision: 0,
-    description: 'Utility salvager used to recover scrap and bounty-bearing debris.' },
-  { id: 'missile-launcher-i',   name: 'Missile Launcher I',     category: 'module', tier: 3, precision: 0,
+  { id: 'mining-laser-i',       name: 'Cutting Beam',         category: 'module', tier: 3, precision: 0,
+    description: 'Cuts ore from a belt. Fits any mining ship.' },
+  { id: 'mining-laser-ii',      name: 'Heavy Cutting Beam',        category: 'module', tier: 3, precision: 0,
+    description: 'Cuts ore faster than a Cutting Beam, and costs more to build.' },
+  { id: 'salvager-i',           name: 'Salvager',             category: 'module', tier: 3, precision: 0,
+    description: 'Recovers scrap and debris that carries a bounty.' },
+  { id: 'missile-launcher-i',   name: 'Missile Launcher',     category: 'module', tier: 3, precision: 0,
     description: 'Baseline light missile rack for frigate and destroyer hulls.' },
-  { id: 'shield-extender-i',    name: 'Shield Extender I',      category: 'module', tier: 3, precision: 0,
-    description: 'Defensive shield buffer fitting for combat hulls.' },
-  { id: 'warp-scrambler-i',     name: 'Warp Scrambler I',       category: 'module', tier: 3, precision: 0,
-    description: 'Short-range interdiction package that helps pin hostile targets.' },
-  { id: 'survey-scanner-i',     name: 'Survey Scanner I',       category: 'module', tier: 3, precision: 0,
+  { id: 'shield-extender-i',    name: 'Reserve Shield',      category: 'module', tier: 3, precision: 0,
+    description: 'A second shield that takes over when the first one fails.' },
+  { id: 'warp-scrambler-i',     name: 'Drive Jammer',       category: 'module', tier: 3, precision: 0,
+    description: 'Stops a nearby ship from warping away.' },
+  { id: 'survey-scanner-i',     name: 'Survey Scanner',       category: 'module', tier: 3, precision: 0,
     description: 'Survey scanner that improves live belt composition reads.' },
-  { id: 'cargo-scanner-i',      name: 'Cargo Scanner I',        category: 'module', tier: 3, precision: 0,
-    description: 'Utility scanner for inspecting in-system cargo manifests.' },
-  { id: 'scan-pinpointing-i',   name: 'Scan Pinpointing Array I', category: 'module', tier: 3, precision: 0,
-    description: 'Focused scan-array fitting that tightens anomaly triangulation.' },
-  { id: 'warp-tuner-i',         name: 'Warp Tuner I',           category: 'module', tier: 3, precision: 0,
+  { id: 'cargo-scanner-i',      name: 'Signal Filter',        category: 'module', tier: 3, precision: 0,
+    description: 'Clears noise from a scan, so signals are found sooner.' },
+  { id: 'scan-pinpointing-i',   name: 'Narrow-Beam Array', category: 'module', tier: 3, precision: 0,
+    description: 'Narrows the scan beam, so signals are found sooner.' },
+  { id: 'warp-tuner-i',         name: 'Warp Tuner',           category: 'module', tier: 3, precision: 0,
     description: 'Transit-stability package that improves inter-system warp tempo.' },
-  { id: 'tracking-computer-i',  name: 'Tracking Computer I',    category: 'module', tier: 3, precision: 0,
+  { id: 'tracking-computer-i',  name: 'Fire Control',    category: 'module', tier: 3, precision: 0,
     description: 'Cruiser-grade fire-control computer that improves target solutions.' },
-  { id: 'tracking-computer-ii', name: 'Tracking Computer II',   category: 'module', tier: 3, precision: 0,
-    description: 'Enhanced tracking computer with heavier reactor and signal-bus demands.' },
-  { id: 'cargo-expander-i',     name: 'Cargo Expander I',       category: 'module', tier: 3, precision: 0,
-    description: 'Cargo-expansion fitting for industrial hulls and support ships.' },
-  { id: 'cargo-expander-ii',    name: 'Cargo Expander II',      category: 'module', tier: 3, precision: 0,
-    description: 'Higher-capacity cargo expander for dedicated logistics hulls.' },
-  { id: 'mining-upgrade-i',     name: 'Mining Upgrade I',       category: 'module', tier: 3, precision: 0,
-    description: 'Passive mining optimization fitting for extraction wings.' },
-  { id: 'hull-reinforcement-i', name: 'Hull Reinforcement I',   category: 'module', tier: 3, precision: 0,
+  { id: 'tracking-computer-ii', name: 'Heavy Fire Control',   category: 'module', tier: 3, precision: 0,
+    description: 'Stronger fire control that needs a heavier reactor and signal bus.' },
+  { id: 'cargo-expander-i',     name: 'Cargo Racks',       category: 'module', tier: 3, precision: 0,
+    description: 'Extra racks that make room for more cargo.' },
+  { id: 'cargo-expander-ii',    name: 'Heavy Cargo Racks',      category: 'module', tier: 3, precision: 0,
+    description: 'Stronger racks for ships that carry cargo for a living.' },
+  { id: 'mining-upgrade-i',     name: 'Ore Sorter',       category: 'module', tier: 3, precision: 0,
+    description: 'Sorts ore from rock as it comes aboard.' },
+  { id: 'hull-reinforcement-i', name: 'Hull Bracing',   category: 'module', tier: 3, precision: 0,
     description: 'Hull-bracing package that increases survivability under fire.' },
 
+  { id: 'warlord-core',         name: 'Warlord Core',           category: 'module', tier: 5, precision: 0,
+    description: 'A fire-control core cut from a pirate leader\'s flagship. Never built, only taken.' },
+  { id: 'dark-sky-lens',        name: 'Dark Sky Lens',          category: 'module', tier: 5, precision: 0,
+    description: 'A sensor lens from before the star charts were drawn. Never built, only found.' },
+
   // ── Advanced Minerals (Tier 2 — nullsec sources) ─────────────────────────
-  { id: 'morphite',  name: 'Morphite',  category: 'mineral', tier: 2, precision: 0,
-    description: 'Exotic metamorphic mineral from deep null-security belts. Required for all T2 manufacturing.' },
-  { id: 'zydrine',   name: 'Zydrine',   category: 'mineral', tier: 2, precision: 0,
-    description: 'Green crystalline mineral extracted from compressed null-sec ore. Essential for advanced alloys.' },
+  { id: 'morphite',  name: 'Shiftglass',  category: 'mineral', tier: 2, precision: 0,
+    description: 'A glass that changes shape under load. Every Advanced part needs some.' },
+  { id: 'zydrine',   name: 'Greenglass',   category: 'mineral', tier: 2, precision: 0,
+    description: 'A green glass that carries heat away. Used in Advanced alloys and drives.' },
 
   // ── Datacores (Tier 3 — combat loot, used in T2 unlocking) ───────────────
-  { id: 'datacore-mechanical',  name: 'Mechanical Engineering Core',  category: 'loot', tier: 3, precision: 0,
-    description: 'Encrypted assembly data recovered from lowsec pirates. Used to research industrial ship blueprints.' },
-  { id: 'datacore-electronic',  name: 'Electronic Systems Core',      category: 'loot', tier: 3, precision: 0,
-    description: 'Nullsec pirate tactical cores containing advanced electronics schematics.' },
-  { id: 'datacore-starship',    name: 'Starship Engineering Core',    category: 'loot', tier: 3, precision: 0,
+  { id: 'datacore-mechanical',  name: 'Machine Core',  category: 'loot', tier: 3, precision: 0,
+    description: 'Encrypted assembly data recovered from Dim space pirates. Used to research industrial ship blueprints.' },
+  { id: 'datacore-electronic',  name: 'Signal Core',      category: 'loot', tier: 3, precision: 0,
+    description: 'Dark space pirate tactical cores containing advanced electronics schematics.' },
+  { id: 'datacore-starship',    name: 'Hull Core',    category: 'loot', tier: 3, precision: 0,
     description: 'Faction raid loot encoding advanced hull construction protocols.' },
 
   // ── T2 Components (Tier 3 — advanced manufactured parts) ─────────────────
   { id: 'advanced-hull-plate',    name: 'Advanced Hull Plate',    category: 'component', tier: 3, precision: 0,
-    description: 'High-grade structural plating reinforced with Morphite lattices.' },
+    description: 'High-grade structural plating reinforced with Shiftglass lattices.' },
   { id: 'advanced-thruster-node', name: 'Advanced Thruster Node', category: 'component', tier: 3, precision: 0,
-    description: 'Overclocked propulsion assembly with Zydrine-cooled plasma chambers.' },
+    description: 'Overclocked propulsion assembly with Greenglass-cooled plasma chambers.' },
   { id: 'advanced-condenser-coil',name: 'Advanced Condenser Coil',category: 'component', tier: 3, precision: 0,
-    description: 'High-capacity power storage coil using Morphite superconductors.' },
-  { id: 'pos-core', name: 'POS Core', category: 'component', tier: 5, precision: 0,
-    description: 'Anchored station command core used to deploy a player-owned outpost and establish an independent Corp HQ.' },
+    description: 'High-capacity power storage coil using Shiftglass superconductors.' },
+  { id: 'pos-core', name: 'Outpost Core', category: 'component', tier: 5, precision: 0,
+    description: 'Anchored station command core used to deploy a player-owned outpost and establish an independent HQ.' },
 
   // ── Ships (Tier 4 — T1 manufactured items) ────────────────────────────────
   { id: 'ship-shuttle',        name: 'Shuttle',        category: 'ship', tier: 4, precision: 0,
@@ -135,7 +141,7 @@ const RESOURCES: ResourceDefinition[] = [
   { id: 'ship-frigate',        name: 'Frigate',        category: 'ship', tier: 4, precision: 0,
     description: 'Standard combat and exploration frigate. Versatile all-rounder.' },
   { id: 'ship-mining-frigate', name: 'Mining Frigate', category: 'ship', tier: 4, precision: 0,
-    description: 'Dedicated mining vessel with enhanced laser hardpoints and ore bays.' },
+    description: 'Dedicated mining ship with wide beam mounts and ore bays.' },
   { id: 'ship-hauler',         name: 'Hauler',         category: 'ship', tier: 4, precision: 0,
     description: 'Industrial transport hull with expanded cargo hold for bulk logistics.' },
   { id: 'ship-destroyer',      name: 'Destroyer',      category: 'ship', tier: 4, precision: 0,
@@ -143,15 +149,15 @@ const RESOURCES: ResourceDefinition[] = [
   { id: 'ship-cruiser',        name: 'Cruiser',        category: 'ship', tier: 4, precision: 0,
     description: 'Medium combat hull with cruiser-grade reactor, armor grid, and targeting systems.' },
   { id: 'ship-exhumer',        name: 'Exhumer',        category: 'ship', tier: 4, precision: 0,
-    description: 'Advanced mining barge with the highest ore yield per cycle in its class.' },
+    description: 'Heavy mining ship with the highest ore yield of any hull.' },
 
   // ── T2 Ships (Tier 5 — require T2 BPC + advanced minerals) ───────────────
   { id: 'ship-assault-frigate',   name: 'Assault Frigate',   category: 'ship', tier: 5, precision: 0,
-    description: 'Tech 2 combat frigate with hardened systems and boosted weapons output.' },
+    description: 'Advanced combat frigate with hardened systems and boosted weapons output.' },
   { id: 'ship-covert-ops',        name: 'Covert Ops',        category: 'ship', tier: 5, precision: 0,
-    description: 'Tech 2 stealth frigate specialised for deep-space scanning and infiltration.' },
+    description: 'Advanced stealth frigate specialised for deep-space scanning and infiltration.' },
   { id: 'ship-command-destroyer', name: 'Command Destroyer', category: 'ship', tier: 5, precision: 0,
-    description: 'Tech 2 destroyer with fleet coordination systems and enhanced combat modules.' },
+    description: 'Advanced destroyer with fleet coordination systems and enhanced combat modules.' },
 ];
 
 export const RESOURCE_REGISTRY: Record<string, ResourceDefinition> = Object.fromEntries(
@@ -211,12 +217,10 @@ export function formatResourceAmount(amount: number, _precision = 0): string {
 }
 
 export function formatCredits(amount: number): string {
-  if (amount >= 1_000_000_000_000) return `${(amount / 1_000_000_000_000).toFixed(2)}T ISK`;
-  if (amount >= 1_000_000_000) return `${(amount / 1_000_000_000).toFixed(2)}B ISK`;
-  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(2)}M ISK`;
-  if (amount >= 1_000) return `${(amount / 1_000).toFixed(1)}K ISK`;
-  if (amount < 100 && !Number.isInteger(amount)) return `${amount.toFixed(2)} ISK`;
-  return `${Math.floor(amount).toLocaleString()} ISK`;
+  if (amount >= 1_000_000_000_000) return `${(amount / 1_000_000_000_000).toFixed(2)}T ${MONEY_UNIT}`;
+  if (amount >= 1_000_000_000) return `${(amount / 1_000_000_000).toFixed(2)}B ${MONEY_UNIT}`;
+  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(2)}M ${MONEY_UNIT}`;
+  if (amount >= 1_000) return `${(amount / 1_000).toFixed(1)}K ${MONEY_UNIT}`;
+  if (amount < 100 && !Number.isInteger(amount)) return `${amount.toFixed(2)} ${MONEY_UNIT}`;
+  return `${Math.floor(amount).toLocaleString()} ${MONEY_UNIT}`;
 }
-
-

@@ -1,5 +1,5 @@
 import type { PilotInstance, PilotSkillState, PilotSkillQueueEntry, GameState } from '@/types/game.types';
-import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
+import { PILOT_SKILLS } from './pilotSkills.config';
 import { PILOT_SKILL_FOCUS_TREES } from './fleet.config';
 import { skillTrainingSeconds } from '@/game/balance/constants';
 
@@ -9,36 +9,78 @@ import { skillTrainingSeconds } from '@/game/balance/constants';
  * Mining yield multiplier from pilot personal skills.
  * Returns an additive bonus (0.0 = no bonus, 0.5 = +50%).
  */
-export function getPilotMiningBonus(pilot: PilotInstance): number {
-  let bonus = 0;
-  const miningSkills = ['mining', 'astrogeology', 'advanced-mining', 'mining-frigate', 'drone-interfacing', 'mining-barge'];
-  for (const skillId of miningSkills) {
-    const level = pilot.skills.levels[skillId] ?? 0;
-    if (level <= 0) continue;
-    const def = SKILL_DEFINITIONS[skillId];
-    if (!def) continue;
-    for (const effect of def.effects) {
-      if (effect.modifier === 'mining-yield' || effect.modifier === 'mining-frigate-bonus' || effect.modifier === 'mining-barge-bonus') {
-        bonus += effect.valuePerLevel * level;
-      }
-    }
+export function getPilotMiningBonus(pilot: PilotInstance, shipClass?: string): number {
+  const classModifier = shipClass === undefined ? null : MINING_CLASS_MODIFIER[shipClass] ?? '';
+  let bonus = getPilotModifier(pilot, 'mining-yield');
+  for (const [hullClass, modifier] of Object.entries(MINING_CLASS_MODIFIER)) {
+    if (classModifier === null || hullClass === shipClass) bonus += getPilotModifier(pilot, modifier);
   }
   return bonus;
 }
 
+/** <summary>How much more ore a pilot's own skills find in a belt outside Lit space, such as 0.12 for +12%.</summary> */
+export function getPilotDeepOreBonus(pilot: PilotInstance | null | undefined): number {
+  return getPilotModifier(pilot, 'deep-ore-yield');
+}
+
+const SCAN_MODIFIERS = ['scan-speed', 'sensor-strength', 'scan-strength'] as const;
+
+/** <summary>How much faster a pilot's own skills make their ship scan, such as 0.3 for +30%.</summary> */
+export function getPilotScanBonus(pilot: PilotInstance | null | undefined): number {
+  return SCAN_MODIFIERS.reduce((sum, modifier) => sum + getPilotModifier(pilot, modifier), 0);
+}
+
+/** <summary>The yield modifier each mining hull class gains from its class skill.</summary> */
+export const MINING_CLASS_MODIFIER: Record<string, string> = {
+  'mining-frigate': 'mining-frigate-bonus',
+  exhumer: 'mining-barge-bonus',
+};
+
 /**
- * Combat effectiveness multiplier from pilot skills.
+ * <summary>The total of one modifier across all of a pilot's own trained skills.</summary>
+ * <param name="pilot">The pilot, or null for none.</param>
+ * <param name="modifier">The modifier key, such as hauler-cargo-bonus.</param>
+ * <returns>The summed value, or 0.</returns>
  */
-export function getPilotCombatBonus(pilot: PilotInstance): number {
+export function getPilotModifier(pilot: PilotInstance | null | undefined, modifier: string): number {
+  if (!pilot) return 0;
+  let total = 0;
+  for (const [skillId, level] of Object.entries(pilot.skills.levels)) {
+    if (!level) continue;
+    for (const effect of PILOT_SKILLS[skillId]?.effects ?? []) {
+      if (effect.modifier === modifier) total += effect.valuePerLevel * level;
+    }
+  }
+  return total;
+}
+
+/** <summary>The combat modifiers that apply to every ship class.</summary> */
+export const GENERAL_COMBAT_MODIFIERS = ['ship-bonus', 'gunnery-bonus', 'combat-bonus'] as const;
+
+/** <summary>The combat modifier each ship class gains from its class skill.</summary> */
+export const CLASS_COMBAT_MODIFIER: Record<string, string> = {
+  frigate: 'frigate-bonus',
+  destroyer: 'destroyer-bonus',
+  cruiser: 'cruiser-bonus',
+};
+
+/**
+ * <summary>The additive combat bonus a pilot's own skills give the ship they fly, such as 0.25 for +25%.</summary>
+ * <param name="pilot">The pilot whose skill levels count.</param>
+ * <param name="shipClass">The class of the ship flown; its class skill counts only for that class. Omit to count every class skill.</param>
+ * <returns>The bonus fraction.</returns>
+ */
+export function getPilotCombatBonus(pilot: PilotInstance, shipClass?: string): number {
+  const counted = new Set<string>(GENERAL_COMBAT_MODIFIERS);
+  if (shipClass === undefined) Object.values(CLASS_COMBAT_MODIFIER).forEach(modifier => counted.add(modifier));
+  else if (CLASS_COMBAT_MODIFIER[shipClass]) counted.add(CLASS_COMBAT_MODIFIER[shipClass]);
   let bonus = 0;
-  const combatSkills = ['spaceship-command', 'frigate', 'destroyer', 'cruiser'];
-  for (const skillId of combatSkills) {
-    const level = pilot.skills.levels[skillId] ?? 0;
-    if (level <= 0) continue;
-    const def = SKILL_DEFINITIONS[skillId];
+  for (const [skillId, level] of Object.entries(pilot.skills.levels)) {
+    if (!level) continue;
+    const def = PILOT_SKILLS[skillId];
     if (!def) continue;
     for (const effect of def.effects) {
-      bonus += effect.valuePerLevel * level;
+      if (counted.has(effect.modifier)) bonus += effect.valuePerLevel * level;
     }
   }
   return bonus;
@@ -53,7 +95,7 @@ export function getPilotHaulingBonus(pilot: PilotInstance): number {
   for (const skillId of haulingSkills) {
     const level = pilot.skills.levels[skillId] ?? 0;
     if (level <= 0) continue;
-    const def = SKILL_DEFINITIONS[skillId];
+    const def = PILOT_SKILLS[skillId];
     if (!def) continue;
     for (const effect of def.effects) {
       if (effect.modifier === 'hauler-cargo-bonus' || effect.modifier === 'haul-speed') {
@@ -71,7 +113,7 @@ export function getPilotWarpSpeedBonus(pilot: PilotInstance): number {
   let bonus = 0;
   const level = pilot.skills.levels['navigation'] ?? 0;
   if (level <= 0) return bonus;
-  const def = SKILL_DEFINITIONS['navigation'];
+  const def = PILOT_SKILLS['navigation'];
   if (!def) return bonus;
   for (const effect of def.effects) {
     if (effect.modifier === 'warp-speed') {
@@ -121,8 +163,8 @@ export function selectNextIdleSkill(pilot: PilotInstance): string | null {
 
   const tree = PILOT_SKILL_FOCUS_TREES[focus];
   for (const skillId of tree) {
-    const def = SKILL_DEFINITIONS[skillId];
-    if (!def?.pilotTrainable) continue;
+    const def = PILOT_SKILLS[skillId];
+    if (!def) continue;
 
     const currentLevel = pilot.skills.levels[skillId] ?? 0;
     if (currentLevel >= 5) continue;
@@ -147,7 +189,6 @@ export interface PilotSkillTickResult {
 
 /**
  * Advance a pilot's personal skill training by deltaSeconds.
- * Mirrors the corp-level tickSkills logic.
  */
 export function tickPilotSkillTraining(pilot: PilotInstance, deltaSeconds: number): PilotSkillTickResult {
   let skills = { ...pilot.skills };
@@ -180,8 +221,8 @@ export function tickPilotSkillTraining(pilot: PilotInstance, deltaSeconds: numbe
   }
 
   const activeId = skills.activeSkillId;
-  const def = SKILL_DEFINITIONS[activeId];
-  if (!def?.pilotTrainable) {
+  const def = PILOT_SKILLS[activeId];
+  if (!def) {
     return { newSkillState: { ...skills, activeSkillId: null, activeProgress: 0 }, advanced };
   }
 
@@ -232,11 +273,20 @@ export function tickPilotSkillTraining(pilot: PilotInstance, deltaSeconds: numbe
   };
 }
 
+/** <summary>A training time as a short text, such as 2h 10m.</summary> */
+export function formatTrainingEta(seconds: number): string {
+  if (seconds <= 0) return 'Done';
+  if (seconds < 60) return `${Math.ceil(seconds)}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+  return `${Math.floor(seconds / 86400)}d ${Math.floor((seconds % 86400) / 3600)}h`;
+}
+
 /** Remaining seconds until the pilot's current active training level completes. */
 export function pilotTrainingEta(skills: PilotSkillState): number {
   if (!skills.activeSkillId) return 0;
   const level = (skills.levels[skills.activeSkillId] ?? 0) + 1;
-  const def = SKILL_DEFINITIONS[skills.activeSkillId];
+  const def = PILOT_SKILLS[skills.activeSkillId];
   if (!def) return 0;
   const total = skillTrainingSeconds(def.rank, level);
   return Math.max(0, total - skills.activeProgress);
@@ -248,8 +298,8 @@ export function enqueuePilotSkill(
   skillId: string,
   targetLevel: 1 | 2 | 3 | 4 | 5,
 ): PilotSkillState | null {
-  const def = SKILL_DEFINITIONS[skillId];
-  if (!def?.pilotTrainable) return null;
+  const def = PILOT_SKILLS[skillId];
+  if (!def) return null;
 
   const currentLevel = pilot.skills.levels[skillId] ?? 0;
   if (targetLevel <= currentLevel) return null;

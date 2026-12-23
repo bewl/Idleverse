@@ -1,12 +1,16 @@
+import { hullLicence } from '@/game/licences/hullLicence';
+import { meets } from '@/game/licences/licences.logic';
+import { needsLicence } from '@/game/selectors/licences';
+import { BuyLicenceButton } from '@/ui/features/licences/LicenceGate';
 import { useGameStore } from '@/stores/gameStore';
 import type { PilotRecruitmentOffer, PilotTrainingFocus } from '@/types/game.types';
 import { HULL_DEFINITIONS } from '@/game/systems/fleet/fleet.config';
-import { SKILL_DEFINITIONS } from '@/game/systems/skills/skills.config';
+import { PILOT_SKILLS } from '@/game/systems/fleet/pilotSkills.config';
 import { getTotalFleetPayroll } from '@/game/systems/fleet/fleet.logic';
 import { formatCredits } from '@/game/resources/resourceRegistry';
 import { PilotPortrait } from '@/ui/features/fleets/PilotPortrait';
 import { DetailSection, LevelBoxes, MiniStat } from '@/ui/features/fleets/rosterParts';
-import { ActionButton, HullGlyph, StatusChip, hullLabel } from '@/ui/primitives';
+import { ActionButton, HullArt, StatusChip, hullLabel } from '@/ui/primitives';
 
 const FOCUS_LABEL: Record<PilotTrainingFocus, string> = {
   mining: 'Mining',
@@ -41,8 +45,8 @@ function OfferCard({ offer, credits, payroll }: { offer: PilotRecruitmentOffer; 
         <ul className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
           {skills.map(([skillId, level]) => (
             <li key={skillId} className="flex items-center gap-2 font-ui text-ui-xs">
-              <span className="min-w-0 flex-1 truncate text-ink">{SKILL_DEFINITIONS[skillId]?.name ?? skillId}</span>
-              <LevelBoxes level={level} label={SKILL_DEFINITIONS[skillId]?.name ?? skillId} />
+              <span className="min-w-0 flex-1 truncate text-ink">{PILOT_SKILLS[skillId]?.name ?? skillId}</span>
+              <LevelBoxes level={level} label={PILOT_SKILLS[skillId]?.name ?? skillId} />
             </li>
           ))}
         </ul>
@@ -63,10 +67,22 @@ function OfferCard({ offer, credits, payroll }: { offer: PilotRecruitmentOffer; 
   );
 }
 
+function DeployButton({ hullId }: { hullId: string }) {
+  const licence = hullLicence(hullId);
+  const ready = useGameStore(s => meets(s.state, licence));
+  const deployShip = useGameStore(s => s.deployShip);
+  if (ready || !licence) return <ActionButton size="sm" tone="primary" onClick={() => deployShip(hullId)}>Deploy</ActionButton>;
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <BuyLicenceButton id={licence.id} />
+      <span className="font-ui text-ui-2xs text-ink-muted">{needsLicence(licence)}</span>
+    </span>
+  );
+}
+
 /** <summary>The Hangar: hulls ready to deploy, pilot candidates to hire, and how long current wages can be paid.</summary> */
 export function HangarView() {
   const state = useGameStore(s => s.state);
-  const deployShip = useGameStore(s => s.deployShip);
   const refreshOffers = useGameStore(s => s.refreshRecruitmentOffers);
 
   const hulls = Object.values(HULL_DEFINITIONS).filter(hull => (state.resources[hull.resourceId] ?? 0) >= 1);
@@ -77,7 +93,7 @@ export function HangarView() {
   const runwayLow = payroll > 0 && credits / payroll < 3;
 
   return (
-    <div className="flex flex-col gap-5 p-4">
+    <div className="flex flex-col gap-5 px-4 pb-4 pt-0.5">
       <div className="grid grid-cols-3 gap-2">
         <MiniStat label="Hulls ready" value={hullCount} />
         <MiniStat label="Wages" value={payroll > 0 ? `${formatCredits(payroll)}/day` : 'None'} />
@@ -91,12 +107,12 @@ export function HangarView() {
           <ul className="flex flex-col gap-2">
             {hulls.map(hull => (
               <li key={hull.id} className="flex items-center gap-3 rounded-xl border border-surface-600/60 bg-surface-900/45 px-3.5 py-2.5">
-                <HullGlyph shipClass={hull.shipClass} status="idle" size={38} />
+                <HullArt shipClass={hull.shipClass} width={60} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-ui text-ui-sm font-semibold text-ink-strong">{hull.name} <span className="font-num font-normal text-ink-muted">×{Math.floor(state.resources[hull.resourceId] ?? 0)}</span></span>
                   <span className="truncate font-ui text-ui-xs text-ink-muted">{hullLabel(hull.shipClass)}</span>
                 </span>
-                <ActionButton size="sm" tone="primary" onClick={() => deployShip(hull.id)}>Deploy</ActionButton>
+                <DeployButton hullId={hull.id} />
               </li>
             ))}
           </ul>

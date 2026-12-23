@@ -1,10 +1,12 @@
+import { SPACE_NAME } from '@/game/words';
 import { FACTION_DEFINITIONS } from '@/game/systems/factions/faction.config';
 import { OUTPOST_BELOW, marketTier } from '@/game/systems/market/marketStock';
 import { formatCredits } from '@/game/resources/resourceRegistry';
 import { LENS_METRICS, type LensEvaluation, type LensMetricId, type MapLens } from '@/game/selectors/mapLens';
+import { compactNumber } from '@/ui/primitives/compare';
 import type { OverlayMode } from '@/ui/scene/galaxy/galaxyMap.model';
 
-/** <summary>How one star is drawn under a lens: its colour, how strongly it glows from 0 to 1, whether it fades back, and whether its value is unknown because the corp has not visited it.</summary> */
+/** <summary>How one star is drawn under a lens: its colour, how strongly it glows from 0 to 1, whether it fades back, and whether its value is unknown because the corporation has not visited it.</summary> */
 export interface LensPaint {
   color: string;
   glow: number;
@@ -29,7 +31,7 @@ const KNOWN_GLOW_FLOOR = 0.2;
 const TIER_NAMES = { outpost: 'Outpost', town: 'Town', hub: 'Hub' } as const;
 
 /** <summary>Security bands by rank, lowest first.</summary> */
-export const SECURITY_NAMES = ['Null-sec', 'Low-sec', 'High-sec'];
+export const SECURITY_NAMES = [SPACE_NAME.nullsec, SPACE_NAME.lowsec, SPACE_NAME.highsec];
 
 /** <summary>The colour stops of each metric's scale, low to high.</summary> */
 export const LENS_RAMPS: Record<LensMetricId, readonly string[]> = {
@@ -37,6 +39,8 @@ export const LENS_RAMPS: Record<LensMetricId, readonly string[]> = {
   stock: ['#f97316', '#cbd5e1', '#38bdf8'],
   role: ['#fb923c', '#cbd5e1', '#38bdf8'],
   marketSize: ['#334155', '#7dd3fc', '#e0f2fe'],
+  npcTraffic: ['#1e293b', '#818cf8', '#e0e7ff'],
+  events: ['#fb923c', '#cbd5e1', '#2dd4bf'],
   security: SECURITY_COLORS,
   jumps: ['#67e8f9', '#0e7490', '#1e293b'],
   belts: ['#334155', '#fdba74', '#fb923c'],
@@ -58,6 +62,8 @@ export function builtInViews(good: string): LensView[] {
     view('stock', 'Stock', 'stock'),
     view('roles', 'Makers and users', 'role'),
     view('size', 'Market size', 'marketSize'),
+    view('npc', 'NPC trade', 'npcTraffic'),
+    { ...view('events', 'Market events', 'events'), description: 'Every known shortage, glut and boom at once, across all goods.' },
     view('distance', 'Jumps away', 'jumps'),
     view('ore', 'Ore belts', 'belts'),
     view('factions', 'Factions', 'faction'),
@@ -87,12 +93,15 @@ export function scalePosition(value: number, domain: readonly [number, number, n
   return high === mid ? 0.5 : 0.5 + 0.5 * Math.min(1, (value - mid) / (high - mid));
 }
 
-/** <summary>The colour of a value on a metric's scale.</summary> */
+/** <summary>How many colour steps a scale has from end to end. Stepped colours look smooth on the map and let it reuse a few drawn images instead of one per star.</summary> */
+export const LENS_COLOR_STEPS = 16;
+
+/** <summary>The colour of a value on a metric's scale, rounded to one of the scale's steps.</summary> */
 export function lensColor(metric: LensMetricId, value: number | null, domain: readonly [number, number, number] | null): string {
   if (value === null || !domain) return UNKNOWN;
   const ramp = LENS_RAMPS[metric];
   if (LENS_METRICS[metric].scale === 'category') return ramp[Math.round(value)] ?? UNKNOWN;
-  const t = scalePosition(value, domain);
+  const t = Math.round(scalePosition(value, domain) * LENS_COLOR_STEPS) / LENS_COLOR_STEPS;
   return t <= 0.5 ? mix(ramp[0], ramp[1], t * 2) : mix(ramp[1], ramp[2], (t - 0.5) * 2);
 }
 
@@ -191,6 +200,10 @@ export function formatLensValue(metric: LensMetricId, value: number | null, base
       return Math.abs(value) < 0.15 ? 'Balanced' : value > 0 ? `Makes ${Math.round(value * 100)}%` : `Uses ${Math.round(-value * 100)}%`;
     case 'marketSize':
       return TIER_NAMES[marketTier(value)];
+    case 'npcTraffic':
+      return value < 1 ? 'No NPC trade' : `${compactNumber(value)} mk/h`;
+    case 'events':
+      return Math.abs(value) < 0.05 ? 'Barely felt' : value < 0 ? `Short ${Math.round(-value * 100)}%` : `Flooded ${Math.round(value * 100)}%`;
     case 'security':
       return SECURITY_NAMES[Math.round(value)] ?? 'Unknown';
     case 'jumps':

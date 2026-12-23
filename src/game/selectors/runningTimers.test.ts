@@ -2,14 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { GameState } from '@/types/game.types';
 import { createInitialState } from '@/stores/initialState';
 import { selectRunningTimers } from '@/game/selectors/runningTimers';
-import { trainingSecondsForNextLevel } from '@/game/systems/skills/skills.logic';
 import { BATCH_TIME_SECONDS } from '@/game/systems/reprocessing/reprocessing.config';
 
 const NOW = 1_800_000_000_000;
 
 function baseState(): GameState {
   const state = structuredClone(createInitialState());
-  state.systems.skills = { ...state.systems.skills, activeSkillId: null, activeProgress: 0, queue: [] };
   state.systems.manufacturing = { ...state.systems.manufacturing, queue: [], researchJobs: [], copyJobs: [] };
   state.systems.reprocessing = { ...state.systems.reprocessing, queue: [] };
   state.systems.mining = { ...state.systems.mining, beltRespawnAt: {} };
@@ -28,21 +26,6 @@ describe('selectRunningTimers', () => {
     expect(selectRunningTimers(baseState(), NOW)).toEqual([]);
   });
 
-  it('reports skill training with remaining time and queue depth', () => {
-    const state = baseState();
-    const total = trainingSecondsForNextLevel('mining', state.systems.skills.levels['mining'] ?? 0);
-    state.systems.skills.activeSkillId = 'mining';
-    state.systems.skills.activeProgress = 10;
-    state.systems.skills.queue = [{ skillId: 'mining', targetLevel: 5 }, { skillId: 'astrogeology', targetLevel: 1 }];
-
-    const [timer] = selectRunningTimers(state, NOW);
-    expect(timer.kind).toBe('skill');
-    expect(timer.remainingSeconds).toBe(total - 10);
-    expect(timer.totalSeconds).toBe(total);
-    expect(timer.detail).toBe('+1 queued');
-    expect(timer.panelId).toBe('skills');
-  });
-
   it('scales manufacturing time by the speed multiplier', () => {
     const state = baseState();
     state.modifiers = { ...state.modifiers, 'manufacturing-speed': 1 };
@@ -58,7 +41,7 @@ describe('selectRunningTimers', () => {
   it('sorts by remaining time and puts open-ended entries last', () => {
     const state = baseState();
     state.systems.reprocessing.queue = [{ oreId: 'ferrock', amount: 100, progress: BATCH_TIME_SECONDS - 5 }];
-    state.systems.mining.beltRespawnAt = { 'belt-ferrock': NOW + 120_000, 'belt-corite': NOW - 1 };
+    state.systems.mining.beltRespawnAt = { 'home:belt-ferrock': NOW + 120_000, 'home:belt-corite': NOW - 1 };
     const fleet = Object.values(state.systems.fleet.fleets)[0];
     if (fleet) fleet.hqOffloadStartedAt = NOW - 1000;
 
@@ -68,6 +51,8 @@ describe('selectRunningTimers', () => {
     );
     expect(timers[0].remainingSeconds).toBe(5);
     expect(timers[1].remainingSeconds).toBe(120);
+    expect(timers[1].systemId).toBe('home');
+    expect(timers[1].detail).toMatch(/^mined out in /);
   });
 
   it('interpolates the current transit leg from its departure time', () => {
